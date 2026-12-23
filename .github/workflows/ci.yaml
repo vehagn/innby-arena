@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  JUST_VERSION: 1.59.0
+  # As the image's.
+  NODE_VERSION: 26.15.0
+  HELM_VERSION: 4.3.3
+  HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+  KUBECONFORM_VERSION: 0.8.0
+  KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+
+# Actions are pinned by commit, with the release it is beside it, since a tag can be moved
+# to other code, and the job that publishes holds a token that can write.
+jobs:
+  game:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Building the game downloads a gigabyte, so what comes out is kept until its folder
+      # changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: built
+        with:
+          path: dist
+          key: dist-${{ hashFiles('build/**') }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just@${{ env.JUST_VERSION }}
+      - run: just build "$RUNNER_TEMP/work"
+        if: steps.built.outputs.cache-hit != 'true'
+      - run: just test
+      - run: just image
+      - name: Run the image as the chart does
+        run: |
+          docker run --detach --name arena --read-only --user 65532:65532 --cap-drop ALL \
+            --memory 256m --publish 8084:8084 ghcr.io/vehagn/innby-arena:dev
+          curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 \
+            --output /dev/null http://localhost:8084/dist/arena.pk3
+          docker logs arena
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist
+
+  chart:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just@${{ env.JUST_VERSION }}
+      - name: Install Helm and kubeconform
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/helm.tar.gz" \
+            "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c -
+          curl -fsSL -o "$RUNNER_TEMP/kubeconform.tar.gz" \
+            "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  $RUNNER_TEMP/kubeconform.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP/bin" --strip-components=1 linux-amd64/helm
+          tar -xzf "$RUNNER_TEMP/kubeconform.tar.gz" -C "$RUNNER_TEMP/bin" kubeconform
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: just chart
+      - name: Check the chart's versions are the tag's
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          grep -qx "version: $version" charts/innby-arena/Chart.yaml
+          grep -qx "appVersion: \"$version\"" charts/innby-arena/Chart.yaml
+
+  publish:
+    needs: [game, chart]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/vehagn/innby-arena
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Push the image, for amd64 and arm64
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          tags=(--tag "$IMAGE:sha-${GITHUB_SHA::12}")
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then tags+=(--tag "$IMAGE:latest"); fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tags+=(--tag "$IMAGE:$GITHUB_REF_NAME"); fi
+          # Docker's own builder writes one architecture at a time.
+          docker buildx create --driver docker-container --use
+          docker buildx build --file Containerfile --platform linux/amd64,linux/arm64 "${tags[@]}" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --push .
+      # As oci://ghcr.io/vehagn/charts/innby-arena, once the image it names is there.
+      - name: Install Helm
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/helm.tar.gz" \
+            "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C /usr/local/bin --strip-components=1 linux-amd64/helm
+      # Helm sends the chart's manifest, then reads it back to tag it, and GHCR doesn't
+      # always find it that soon. Another try sends the same manifest, there by then.
+      - name: Push the chart
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          helm package charts/innby-arena --destination "$RUNNER_TEMP/chart"
+          echo "$GITHUB_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          push() { helm push "$RUNNER_TEMP"/chart/innby-arena-*.tgz oci://ghcr.io/vehagn/charts; }
+          push || { sleep 5; push; } || { sleep 30; push; }

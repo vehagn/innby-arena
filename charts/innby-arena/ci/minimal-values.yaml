@@ -1,0 +1,4 @@
+# By itself, beside an Innby that's installed already.
+url: https://arena.example.com
+internalUrl: http://innby-internal:8083
+key: { value: YXJlbmEta2V5 }

@@ -1,0 +1,164 @@
+{{- $key := .Values.key }}
+{{- if not (or $key.existingSecret $key.value) }}
+{{- fail "key: the game's key, from `innby game-key arena`, in existingSecret or value" }}
+{{- end }}
+{{- $hostname := include "innby-arena.hostname" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "innby-arena.fullname" . }}
+  labels:
+    {{- include "innby-arena.labels" . | nindent 4 }}
+spec:
+  # Matches are in its memory, and those who are to meet have to reach the same one.
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "innby-arena.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "innby-arena.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/key: {{ $key.value | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: arena
+          image: {{ include "innby-arena.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - { name: PORT, value: "8084" }
+            - { name: INNBY_INTERNAL_URL, value: {{ include "innby-arena.internalUrl" . | quote }} }
+            - { name: ARENA_MATCHES, value: {{ .Values.matches | quote }} }
+            - name: INNBY_GAME_KEY_ARENA
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default (include "innby-arena.fullname" .) $key.existingSecret }}
+                  key: {{ if $key.existingSecret }}{{ $key.existingSecretKey }}{{ else }}INNBY_GAME_KEY_ARENA{{ end }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8084
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "innby-arena.fullname" . }}
+  labels:
+    {{- include "innby-arena.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "innby-arena.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+{{- if not $key.existingSecret }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "innby-arena.fullname" . }}
+  labels:
+    {{- include "innby-arena.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  INNBY_GAME_KEY_ARENA: {{ $key.value | quote }}
+{{- end }}
+{{- with .Values.httpRoute }}
+{{- if .enabled }}
+{{- if not .parentRefs }}
+{{- fail "httpRoute.parentRefs: the Gateway to attach to, e.g. [{ name: external, namespace: gateway }]" }}
+{{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "innby-arena.fullname" $ }}
+  labels:
+    {{- include "innby-arena.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml .parentRefs | nindent 4 }}
+  hostnames:
+    - {{ $hostname | quote }}
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      backendRefs:
+        - name: {{ include "innby-arena.fullname" $ }}
+          port: {{ $.Values.service.port }}
+{{- end }}
+{{- end }}
+{{- with .Values.ingress }}
+{{- if .enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "innby-arena.fullname" $ }}
+  labels:
+    {{- include "innby-arena.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ $hostname | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "innby-arena.fullname" $ }}
+                port: { name: http }
+{{- end }}
+{{- end }}

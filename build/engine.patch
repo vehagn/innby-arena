@@ -1,0 +1,423 @@
+diff --git a/cmake/platforms/emscripten.cmake b/cmake/platforms/emscripten.cmake
+index 6948845..f535a1d 100644
+--- a/cmake/platforms/emscripten.cmake
++++ b/cmake/platforms/emscripten.cmake
+@@ -8,7 +8,6 @@ set(CMAKE_EXECUTABLE_SUFFIX ".js")
+ set(CMAKE_SHARED_LIBRARY_SUFFIX ".wasm")
+ 
+ # Disable options that don't make sense for emscripten
+-set(BUILD_SERVER OFF CACHE INTERNAL "")
+ set(BUILD_RENDERER_GL1 OFF CACHE INTERNAL "")
+ set(USE_RENDERER_DLOPEN OFF CACHE INTERNAL "")
+ set(USE_OPENAL_DLOPEN OFF CACHE INTERNAL "")
+@@ -29,6 +28,17 @@ list(APPEND CLIENT_LINK_OPTIONS
+     -sEXPORT_NAME=${CLIENT_NAME}
+ )
+ 
++# The server runs in Node.js.
++list(APPEND SERVER_LINK_OPTIONS
++    -sENVIRONMENT=node
++    -sTOTAL_MEMORY=128MB
++    -sSTACK_SIZE=5MB
++    -sEXPORTED_RUNTIME_METHODS=FS
++    -sEXIT_RUNTIME=1
++    -sEXPORT_ES6
++    -sEXPORT_NAME=${SERVER_NAME}
++)
++
+ option(EMSCRIPTEN_PRELOAD_FILE "Preload game files into .data file" OFF)
+ 
+ if(EMSCRIPTEN_PRELOAD_FILE)
+diff --git a/code/client/cl_main.c b/code/client/cl_main.c
+index d8c8c66..e0b63bb 100644
+--- a/code/client/cl_main.c
++++ b/code/client/cl_main.c
+@@ -22,6 +22,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+ // cl_main.c  -- client main loop
+ 
+ #include "client.h"
++
++#ifdef __EMSCRIPTEN__
++#include <emscripten/emscripten.h>
++#endif
+ #include <limits.h>
+ 
+ #include "../sys/sys_local.h"
+@@ -4760,3 +4764,36 @@ qboolean CL_CDKeyValidate( const char *key, const char *checksum ) {
+ 	return qfalse;
+ #endif
+ }
++
++#ifdef __EMSCRIPTEN__
++/*
++===============================================================================
++
++INNBY
++
++What the page around the game asks of it: to join the match at the other end of the
++page's connection, whether it's in it, to be quiet, and to turn the mouse's speed. That it
++rests between matches is in sys_main.c.
++
++===============================================================================
++*/
++
++EMSCRIPTEN_KEEPALIVE void Innby_Join( void ) {
++	// What's left of the match before.
++	cl.snap.valid = qfalse;
++	Cbuf_AddText( "connect match\n" );
++}
++
++EMSCRIPTEN_KEEPALIVE int Innby_Playing( void ) {
++	return clc.state == CA_ACTIVE && cl.snap.valid;
++}
++
++EMSCRIPTEN_KEEPALIVE void Innby_Mute( int mute ) {
++	Cvar_Set( "s_volume", mute ? "0" : "0.8" );
++	Cvar_Set( "s_musicvolume", mute ? "0" : "0.25" );
++}
++
++EMSCRIPTEN_KEEPALIVE void Innby_MouseSpeed( float speed ) {
++	Cvar_SetValue( "sensitivity", speed );
++}
++#endif
+diff --git a/code/qcommon/common.c b/code/qcommon/common.c
+index d97312c..17dd33e 100644
+--- a/code/qcommon/common.c
++++ b/code/qcommon/common.c
+@@ -3162,6 +3162,13 @@ void Com_Frame( void ) {
+ 			NET_Sleep(0);
+ 		else
+ 			NET_Sleep(timeVal - 1);
++
++#if defined(__EMSCRIPTEN__) && defined(DEDICATED)
++		// Innby: packets come in between frames, so it's called again rather than wait here.
++		if ( Com_TimeVal( minMsec ) ) {
++			return;
++		}
++#endif
+ 	} while(Com_TimeVal(minMsec));
+ 	
+ 	IN_Frame();
+diff --git a/code/qcommon/net_ip.c b/code/qcommon/net_ip.c
+index 294e4c0..69a9684 100644
+--- a/code/qcommon/net_ip.c
++++ b/code/qcommon/net_ip.c
+@@ -23,6 +23,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+ #include "../qcommon/q_shared.h"
+ #include "../qcommon/qcommon.h"
+ 
++#ifdef __EMSCRIPTEN__
++#include <emscripten/emscripten.h>
++#endif
++
+ #ifdef _WIN32
+ #	include <winsock2.h>
+ #	include <ws2tcpip.h>
+@@ -358,6 +362,32 @@ static void Sys_SockaddrToString(char *dest, int destlen, struct sockaddr *input
+ 		*dest = '\0';
+ }
+ 
++#ifdef __EMSCRIPTEN__
++/*
++Innby: a browser has no UDP, so the page, or the server's Node.js, carries the packets
++over WebSockets. It puts those that came in Module.received, as [seat, packet], and gets
++those to send in Module.send. A guest's seat, from 1 to 255, is their connection to the
++match, and the match itself is at 0. Each has a made-up address from that, of a local
++network, whose rate isn't held back.
++*/
++EM_JS( int, Innby_Receive, ( byte *data, int size ), {
++	const [seat, packet] = Module.received.shift() ?? [];
++	if ( !packet || packet.length > size ) return 0;
++	HEAPU8.set( packet, data );
++	return ( seat << 16 ) | packet.length;
++} )
++
++EM_JS( void, Innby_Send, ( int seat, const void *data, int length ), {
++	Module.send( seat, HEAPU8.slice( data, data + length ) );
++} )
++
++static netadr_t Innby_Address( int seat ) {
++	netadr_t address = { .type = NA_IP, .ip = { 10, 0, 0, seat }, .port = 0x386d };
++
++	return address;
++}
++#endif
++
+ /*
+ =============
+ Sys_StringToAdr
+@@ -366,6 +396,11 @@ Sys_StringToAdr
+ qboolean Sys_StringToAdr( const char *s, netadr_t *a, netadrtype_t family ) {
+ 	struct sockaddr_storage sadr;
+ 	sa_family_t fam;
++
++#ifdef __EMSCRIPTEN__
++	*a = Innby_Address( 0 );
++	return !strcmp( s, "match" );
++#endif
+ 	
+ 	switch(family)
+ 	{
+@@ -533,6 +568,14 @@ qboolean NET_GetPacket(netadr_t *net_from, msg_t *net_message, fd_set *fdr)
+ 	struct sockaddr_storage from;
+ 	socklen_t	fromlen;
+ 	int		err;
++
++#ifdef __EMSCRIPTEN__
++	ret = Innby_Receive( net_message->data, net_message->maxsize );
++	*net_from = Innby_Address( ret >> 16 );
++	net_message->readcount = 0;
++	net_message->cursize = ret & 0xffff;
++	return ret > 0;
++#endif
+ 	
+ 	if(ip_socket != INVALID_SOCKET && FD_ISSET(ip_socket, fdr))
+ 	{
+@@ -651,6 +694,13 @@ void Sys_SendPacket( int length, const void *data, netadr_t to ) {
+ 	int				ret = SOCKET_ERROR;
+ 	struct sockaddr_storage	addr;
+ 
++#ifdef __EMSCRIPTEN__
++	if ( NET_CompareAdr( to, Innby_Address( to.ip[3] ) ) ) {
++		Innby_Send( to.ip[3], data, length );
++	}
++	return;
++#endif
++
+ 	if( to.type != NA_BROADCAST && to.type != NA_IP && to.type != NA_IP6 && to.type != NA_MULTICAST6)
+ 	{
+ 		Com_Error( ERR_FATAL, "Sys_SendPacket: bad address type" );
+@@ -1666,6 +1716,12 @@ void NET_Sleep(int msec)
+ 	int retval;
+ 	SOCKET highestfd = INVALID_SOCKET;
+ 
++#ifdef __EMSCRIPTEN__
++	// Nothing comes in while it waits, so it takes what's there and doesn't.
++	NET_Event( NULL );
++	return;
++#endif
++
+ 	if(msec < 0)
+ 		msec = 0;
+ 
+diff --git a/code/server/sv_client.c b/code/server/sv_client.c
+index 85e5d03..090cf3a 100644
+--- a/code/server/sv_client.c
++++ b/code/server/sv_client.c
+@@ -25,6 +25,29 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+ 
+ static void SV_CloseDownload( client_t *cl );
+ 
++#if defined(__EMSCRIPTEN__) && defined(DEDICATED)
++#include <emscripten/emscripten.h>
++
++/*
++Innby: a guest goes by the name match.js has for their seat, in Module.names, and not one
++they'd have others see. It's plain ASCII, as the game's letters are.
++*/
++EM_JS( void, Innby_GetName, ( int seat, char *name, int size ), {
++	const known = Module.names[seat].slice( 0, size - 1 );
++	for ( let i = 0; i < known.length; i++ ) HEAPU8[name + i] = known.charCodeAt( i );
++	HEAPU8[name + known.length] = 0;
++} )
++
++static void Innby_SetName( char *userinfo, const netadr_t *from ) {
++	char name[MAX_NAME_LENGTH];
++
++	if ( from->type == NA_IP ) {
++		Innby_GetName( from->ip[3], name, sizeof( name ) );
++		Info_SetValueForKey( userinfo, "name", name );
++	}
++}
++#endif
++
+ /*
+ =================
+ SV_GetChallenge
+@@ -398,6 +421,9 @@ void SV_DirectConnect( netadr_t from ) {
+ 		return;
+ 	}
+ 	Info_SetValueForKey( userinfo, "ip", ip );
++#if defined(__EMSCRIPTEN__) && defined(DEDICATED)
++	Innby_SetName( userinfo, &from );
++#endif
+ 
+ 	// see if the challenge is valid (LAN clients don't need to challenge)
+ 	if (!NET_IsLocalAddress(from))
+@@ -494,7 +520,22 @@ void SV_DirectConnect( netadr_t from ) {
+ 	}
+ 
+ 	newcl = NULL;
+-	for ( i = startIndex; i < sv_maxclients->integer ; i++ ) {
++#if defined(__EMSCRIPTEN__) && defined(DEDICATED)
++	// Innby: the bots are there to make up the numbers, so once those are, one makes way for
++	// each guest who comes.
++	for ( i = count = 0; i < sv_maxclients->integer; i++ ) {
++		count += svs.clients[i].state >= CS_CONNECTED;
++	}
++	for ( i = sv_maxclients->integer - 1; !newcl && i >= 0 && count >= Cvar_VariableIntegerValue( "innby_players" ); i-- ) {
++		// cl, as in the loop below: it's the one that's reset further down.
++		cl = &svs.clients[i];
++		if ( cl->state >= CS_CONNECTED && cl->netchan.remoteAddress.type == NA_BOT ) {
++			SV_DropClient( cl, "made way" );
++			newcl = cl;
++		}
++	}
++#endif
++	for ( i = startIndex; !newcl && i < sv_maxclients->integer ; i++ ) {
+ 		cl = &svs.clients[i];
+ 		if (cl->state == CS_FREE) {
+ 			newcl = cl;
+@@ -1406,6 +1447,10 @@ void SV_UserinfoChanged( client_t *cl ) {
+ 	int		i;
+ 	int	len;
+ 
++#if defined(__EMSCRIPTEN__) && defined(DEDICATED)
++	Innby_SetName( cl->userinfo, &cl->netchan.remoteAddress );
++#endif
++
+ 	// name for C code
+ 	Q_strncpyz( cl->name, Info_ValueForKey (cl->userinfo, "name"), sizeof(cl->name) );
+ 
+@@ -1587,7 +1632,13 @@ void SV_ExecuteClientCommand( client_t *cl, const char *s, qboolean clientOK ) {
+ 
+ 	if (clientOK) {
+ 		// pass unknown strings to the game
+-		if (!u->name && sv.state == SS_GAME && (cl->state == CS_ACTIVE || cl->state == CS_PRIMED)) {
++		if (!u->name && sv.state == SS_GAME && (cl->state == CS_ACTIVE || cl->state == CS_PRIMED)
++#if defined(__EMSCRIPTEN__) && defined(DEDICATED)
++			// Innby: a guest plays, and may see the scoreboard. The rest of what a player could
++			// ask the game for, as to change teams, vote or cheat, isn't part of a round.
++			&& (cl->netchan.remoteAddress.type == NA_BOT || !strcmp(Cmd_Argv(0), "score"))
++#endif
++			) {
+ 			Cmd_Args_Sanitize();
+ 			VM_Call( gvm, GAME_CLIENT_COMMAND, cl - svs.clients );
+ 		}
+diff --git a/code/server/sv_main.c b/code/server/sv_main.c
+index 88435bf..324ce99 100644
+--- a/code/server/sv_main.c
++++ b/code/server/sv_main.c
+@@ -22,6 +22,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+ 
+ #include "server.h"
+ 
++#if defined(__EMSCRIPTEN__) && defined(DEDICATED)
++#include <emscripten/emscripten.h>
++#endif
++
+ #ifdef USE_VOIP
+ cvar_t *sv_voip;
+ cvar_t *sv_voipProtocol;
+@@ -1292,3 +1296,68 @@ int SV_SendQueuedPackets(void)
+ 
+ 	return timeVal;
+ }
++
++#if defined(__EMSCRIPTEN__) && defined(DEDICATED)
++/*
++===============================================================================
++
++INNBY
++
++What match.js asks of the match it runs: whether a guest is in it, to start the clock and
++to know who's gone, whether the time is up, and each guest's frags. All of it is the
++server's own: none is anything a guest's side has said.
++
++===============================================================================
++*/
++
++// The one at this seat, if they're in the match at all, or -1.
++static int Innby_Client( int seat ) {
++	int i;
++
++	for ( i = 0; com_sv_running->integer && i < sv_maxclients->integer; i++ ) {
++		const client_t *cl = &svs.clients[i];
++
++		if ( cl->state >= CS_CONNECTED && cl->netchan.remoteAddress.type == NA_IP &&
++			cl->netchan.remoteAddress.ip[3] == seat ) {
++			return i;
++		}
++	}
++	return -1;
++}
++
++EMSCRIPTEN_KEEPALIVE int Innby_Playing( int seat ) {
++	int guest = Innby_Client( seat );
++
++	return guest >= 0 && svs.clients[guest].state == CS_ACTIVE;
++}
++
++EMSCRIPTEN_KEEPALIVE void Innby_Leave( int seat ) {
++	int guest = Innby_Client( seat );
++
++	if ( guest >= 0 ) {
++		Cbuf_AddText( va( "clientkick %d\n", guest ) );
++	}
++}
++
++// The bots have been at it since the map was loaded, so all of them begin again.
++EMSCRIPTEN_KEEPALIVE void Innby_Begin( void ) {
++	Cbuf_AddText( "map_restart 0\n" );
++}
++
++// By the clock: the game itself plays on while the best are tied, which would give some
++// rounds more time to score in than others.
++EMSCRIPTEN_KEEPALIVE int Innby_Over( void ) {
++	return sv.time - atoi( sv.configstrings[CS_LEVEL_START_TIME] ) >= Cvar_VariableIntegerValue( "timelimit" ) * 60000;
++}
++
++EMSCRIPTEN_KEEPALIVE int Innby_Frags( int seat ) {
++	int guest = Innby_Client( seat );
++	const playerState_t *ps = guest < 0 ? NULL : SV_GameClientNum( guest );
++
++	// Someone who looks on has the score of whoever they're looking at.
++	if ( !ps || ps->clientNum != guest || ps->persistant[PERS_TEAM] != TEAM_FREE || ( ps->pm_flags & PMF_FOLLOW ) ) {
++		return 0;
++	}
++	return ps->persistant[PERS_SCORE];
++}
++#endif
+diff --git a/code/sys/sys_main.c b/code/sys/sys_main.c
+index e3b63cb..a809bf8 100644
+--- a/code/sys/sys_main.c
++++ b/code/sys/sys_main.c
+@@ -777,6 +777,24 @@ void Sys_SigHandler( int signal )
+ 		Sys_Exit( 2 );
+ }
+ 
++#if defined(__EMSCRIPTEN__) && !defined(DEDICATED)
++/*
++Innby: between matches there's nothing new to draw, so the page has it rest. Emscripten's
++own way to pause the loop would have it exit.
++*/
++static qboolean innbyRests = qfalse;
++
++EMSCRIPTEN_KEEPALIVE void Innby_Rest( int rest ) {
++	innbyRests = rest;
++}
++
++static void Innby_Frame( void ) {
++	if ( !innbyRests ) {
++		Com_Frame( );
++	}
++}
++#endif
++
+ /*
+ =================
+ main
+@@ -887,8 +905,11 @@ int main( int argc, char **argv )
+ 	signal( SIGTERM, Sys_SigHandler );
+ 	signal( SIGINT, Sys_SigHandler );
+ 
+-#ifdef __EMSCRIPTEN__
+-	emscripten_set_main_loop( Com_Frame, 0, 1 );
++#if defined(__EMSCRIPTEN__) && defined(DEDICATED)
++	// Often enough to take packets as they come; Com_Frame keeps the server's own pace.
++	emscripten_set_main_loop( Com_Frame, 200, 1 );
++#elif defined(__EMSCRIPTEN__)
++	emscripten_set_main_loop( Innby_Frame, 0, 1 );
+ #else
+ 	while( 1 )
+ 	{

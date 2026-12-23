@@ -1,0 +1,21 @@
+# Every option on, with the key in a Secret of one's own.
+url: https://arena.example.com
+internalUrl: http://innby-internal:8083
+key: { existingSecret: innby-games-keys }
+matches: 2
+resources: { limits: { memory: 256Mi } }
+image: { digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000" }
+httpRoute:
+  enabled: true
+  parentRefs: [{ name: external, namespace: gateway }]
+ingress:
+  enabled: true
+  className: public
+  tls: [{ secretName: arena-tls, hosts: [arena.example.com] }]
+networkPolicy:
+  enabled: true
+  ingressFrom: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: gateway } } }]
+ciliumNetworkPolicy:
+  enabled: true
+  ingressFromEndpoints: [{ matchLabels: { k8s:io.kubernetes.pod.namespace: gateway } }]
+podLabels: { team: home }

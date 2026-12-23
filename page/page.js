@@ -1,0 +1,270 @@
+// Arena's page: downloads the engine and its data when asked to, joins a match with it, and
+// covers the picture whenever it isn't being played: before a match, when the player has let
+// go of the mouse, and after. The match is on the server (server/arena.js), which
+// counts the frags; the engine here draws it, and says what the player does.
+// build/engine.patch gives this page the few calls it needs. See README.md.
+import { connect, guest, scores, showScores, wayBack } from "./client.js";
+
+const $ = (id) => document.getElementById(id);
+const [stage, canvas, cover, start, together] = ["stage", "canvas", "cover", "start", "together"].map($);
+
+const who = guest();
+wayBack($("back"));
+
+// Where the page is: "idle" until asked to load, "loading", "ready" for a match, "asking"
+// for one, "joining" it, "playing", or "away" from it while it goes on, since it isn't this
+// page's to pause.
+let state = "idle";
+let files = null;
+let engine = null;
+let match = null;
+// Whether the player asked to play with others at the event, or alone, for a score.
+let others = false;
+// What came from the server for the engine, which takes it a frame at a time.
+const received = [];
+
+// Why there's no match, or no score from one, as the server puts it.
+const REASONS = {
+  "guests only": "Open this game from your invitation's page to play.",
+  full: "Every match is taken. Try again in a few minutes.",
+  lost: "The connection to the match was lost.",
+};
+
+// What a guest is to know before they play together. Innby's privacy notice leaves it to
+// this page, so it's in each of the languages that one's in.
+const NAMES = {
+  en: 'Choose "Play together", and the others in the match see your name as on the guest list, or "a guest" if you aren\'t on it.',
+  nb: "Velger du «Play together», ser de andre i kampen navnet ditt slik det står på gjestelisten, eller «en gjest» hvis du ikke står der.",
+  nn: "Vel du «Play together», ser dei andre i kampen namnet ditt slik det står på gjestelista, eller «ein gjest» viss du ikkje står der.",
+  "zh-hans": "如果选择“Play together”，同一场比赛中的其他宾客会看到你的名字，与宾客名单上相同；如果你不在名单上，则显示为“一位宾客”。",
+  "zh-hant": "如果選擇「Play together」，同一場比賽中的其他賓客會看到你的名字，與賓客名單上相同；如果你不在名單上，則顯示為「一位賓客」。",
+};
+const names = $("names");
+names.lang = Object.hasOwn(NAMES, who.lang) ? who.lang : "en";
+names.textContent = NAMES[names.lang];
+
+// The engine asks for the mouse too, on whichever click comes first, and lets go of it while
+// it loads. Only this page does either, so that having it always means a match.
+const lockMouse = canvas.requestPointerLock?.bind(canvas);
+const freeMouse = document.exitPointerLock?.bind(document);
+canvas.requestPointerLock = () => Promise.resolve();
+document.exitPointerLock = () => {};
+
+function show(next, message, button) {
+  state = next;
+  $("status").textContent = message;
+  start.hidden = !button;
+  start.textContent = button || "";
+  together.hidden = names.hidden = next !== "ready";
+  $("standings").replaceChildren();
+  $("settings").hidden = !["ready", "away"].includes(next);
+  $("progress").hidden = next !== "loading";
+  cover.hidden = next === "playing";
+}
+
+/** Downloads a file, telling how far it's come, from 0 to 1. */
+async function download(url, progress = () => {}) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  const size = Number(response.headers.get("Content-Length"));
+  const parts = [];
+  let got = 0;
+  for (const reader = response.body.getReader(); ; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.length;
+    if (size) progress(Math.min(got / size, 1));
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+
+async function load() {
+  show("loading", "Downloading…");
+  const [{ default: ioquake3 }, wasm, data] = await Promise.all([
+    import("./dist/ioquake3.js"),
+    download("dist/ioquake3.wasm"),
+    download("dist/arena.pk3", (part) => { $("progress").value = part; }),
+  ]);
+  files = { ioquake3, wasm, data };
+  show("ready", "Ready?", "Play alone");
+}
+
+/** Starts the engine, which joins the match as soon as it's up. */
+async function startEngine() {
+  const { ioquake3, wasm, data } = files;
+  files = null;
+  // As sharp as the screen, but no more than the machine needs to draw at a good pace.
+  const width = Math.min(Math.round(stage.clientWidth * devicePixelRatio), 1920);
+  const settings = {
+    com_basegame: "baseoa",
+    net_enabled: 0,
+    sv_pure: 0,
+    r_fullscreen: 0,
+    // Its textures at their full size, and brighter: it was drawn for screens that glowed.
+    r_picmip: 0,
+    r_gamma: 1.3,
+    r_mode: -1,
+    r_customwidth: width,
+    r_customheight: Math.round((width * 9) / 16),
+    sensitivity: $("speed").value,
+  };
+  engine = await ioquake3({
+    canvas,
+    arguments: [
+      ...Object.entries(settings).flatMap(([name, value]) => ["+set", name, String(value)]),
+      "+exec", "player.cfg", "+connect", "match",
+    ],
+    received,
+    send: (_, packet) => { if (match?.readyState === WebSocket.OPEN) match.send(packet); },
+    wasmBinary: wasm,
+    print: () => {},
+    printErr: (line) => console.debug(line),
+    // Its files live in memory, so it leaves nothing behind on the guest's device.
+    preRun: [({ FS }) => {
+      FS.mkdirTree("/baseoa");
+      FS.writeFile("/baseoa/arena.pk3", data);
+    }],
+  });
+  // It wasn't there to hear that the mouse was locked.
+  document.dispatchEvent(new Event("pointerlockchange"));
+}
+
+/** Joins a match, which the server starts the clock of once somebody's in it. */
+function join() {
+  show("asking", "Joining the match…");
+  received.length = 0;
+  const socket = connect(who, (said) => {
+    if (match !== socket) return;
+    if (!said.ready) {
+      end(said);
+      return;
+    }
+    show("joining", others ? `Joining the match… You're ${said.name}` : "Joining the match…");
+    if (engine) {
+      engine._Innby_Rest(0);
+      engine._Innby_Join();
+    } else {
+      startEngine().catch((error) => {
+        console.error(error);
+        end({ error: "failed" });
+        socket.close();
+        show("idle", "The game couldn't be started.", "Try again");
+      });
+    }
+  }, {
+    // The match is at the first seat, and the only one this side knows of.
+    packet: (packet) => received.push([0, packet]),
+    asks: { together: others },
+  });
+  match = socket;
+}
+
+/** Goes on with a match once the player's in it, if they still have the mouse. */
+function play() {
+  engine._Innby_MouseSpeed(Number($("speed").value));
+  engine._Innby_Mute(0);
+  show("playing", "");
+  if (document.pointerLockElement !== canvas) leave();
+}
+
+function leave() {
+  engine._Innby_Mute(1);
+  show("away", "The match goes on without you", "Back to it");
+}
+
+const count = (frags) => `${frags} ${frags === 1 ? "frag" : "frags"}`;
+
+/** What the server had to say last: the player's frags, everyone's, or why there are none. */
+function end({ score, saved, together: standings, error, ...table }) {
+  match = null;
+  if (engine) {
+    // The last of the match stays in the picture, quietly.
+    engine._Innby_Mute(1);
+    setTimeout(() => { if (!match) engine._Innby_Rest(1); }, 500);
+  }
+  if (standings) {
+    show("ready", "That was the match", "Play alone");
+    $("standings").append(...standings.map(({ name, frags, you }) => {
+      const line = document.createElement("li");
+      line.textContent = `${name}${you ? " (you)" : ""}: ${count(frags)}`;
+      return line;
+    }));
+  } else if (score === undefined) {
+    show("ready", REASONS[error] ?? "The match couldn't be played.", "Play alone");
+  } else {
+    show("ready", count(score), "Play again");
+  }
+  freeMouse();
+  if (!who.token || score === undefined) return;
+  if (saved) showScores($("scores"), $("note"), table, who);
+  else $("note").textContent = "Your score couldn't be saved.";
+}
+
+start.addEventListener("click", async () => {
+  if (state === "idle") {
+    try {
+      await load();
+    } catch (error) {
+      console.error(error);
+      show("idle", "The game couldn't be loaded.", "Try again");
+    }
+    return;
+  }
+  if (state === "ready") others = false;
+  await askForMouse();
+});
+together.addEventListener("click", () => {
+  others = true;
+  askForMouse();
+});
+
+/**
+ * Match and mouse go together: the browser says below when it has the mouse, or here that
+ * it won't, as for a moment after Esc.
+ */
+async function askForMouse() {
+  try {
+    await lockMouse();
+  } catch {
+    $("status").textContent = "The browser kept the mouse. Try again in a second.";
+  }
+}
+
+document.addEventListener("pointerlockchange", () => {
+  const locked = document.pointerLockElement === canvas;
+  if (locked && state === "ready") join();
+  else if (locked && state === "away") play();
+  else if (!locked && state === "playing") leave();
+});
+
+setInterval(() => {
+  if (state === "joining" && engine?._Innby_Playing()) play();
+}, 100);
+
+// The engine listens to every key on the page and keeps it from doing anything else, so
+// it hears them only in a match, but for letting go of those it saw pressed. Never Esc,
+// which opens its own menu: the browser frees the mouse on it.
+const held = new Set();
+for (const kind of ["keydown", "keypress", "keyup"]) {
+  addEventListener(kind, (event) => {
+    if (kind === "keyup" && held.delete(event.code)) return;
+    if (state !== "playing" || event.code === "Escape") event.stopImmediatePropagation();
+    else if (kind === "keydown") held.add(event.code);
+  }, true);
+}
+
+$("full").addEventListener("click", () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else stage.requestFullscreen().catch(() => {});
+});
+document.addEventListener("fullscreenchange", () => {
+  $("full").textContent = document.fullscreenElement ? "Leave full screen" : "Full screen";
+});
+
+if (!matchMedia("(any-pointer: fine)").matches) {
+  show("idle", "This one needs a mouse and a keyboard. Open it on a computer.");
+} else if (!document.createElement("canvas").getContext("webgl2")) {
+  show("idle", "This browser can't draw it: it needs WebGL 2.");
+}
+scores(who).then((table) => showScores($("scores"), $("note"), table, who));

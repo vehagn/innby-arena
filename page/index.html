@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- Arena: OpenArena, the shooter, in the browser: three minutes against three bots, scored
+     by frags, or together with others at the event. The engine is WebAssembly, built by
+     `just build`; page.js starts it, and joins it to a match on the server, which counts the
+     frags. See README.md. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Arena</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <button id="back" class="back" type="button" hidden>← Back to the event</button>
+  <h1>Arena</h1>
+  <p>Three minutes, and everyone for themselves. Alone, you're up against three bots, and your score
+    is your frags. Together, up to eight from the event are in one match, with bots if you're few.
+    It's for the fun of it, so it isn't on the high scores. The others have two minutes to join you.</p>
+  <div id="stage">
+    <canvas id="canvas"></canvas>
+    <div id="cover">
+      <p id="status" aria-live="polite">It downloads about 30 MB the first time.</p>
+      <ol id="standings"></ol>
+      <progress id="progress" max="1" value="0" aria-label="Downloading" hidden></progress>
+      <div class="row">
+        <button id="start" type="button">Play</button>
+        <button id="together" type="button" hidden>Play together</button>
+      </div>
+      <p id="names" hidden></p>
+      <div id="settings" class="row" hidden>
+        <label>Mouse speed <input id="speed" type="range" min="1" max="15" step="0.5" value="5"></label>
+        <button id="full" class="quiet" type="button">Full screen</button>
+      </div>
+    </div>
+  </div>
+  <p class="muted"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to move, <kbd>Space</kbd> to jump,
+    <kbd>C</kbd> to crouch. Aim and shoot with the mouse, zoom with its right button, and change weapon
+    with its wheel or <kbd>1</kbd> to <kbd>9</kbd>. <kbd>Esc</kbd> lets go of the mouse, but the match
+    goes on.</p>
+  <h2>High scores</h2>
+  <p id="note" class="muted"></p>
+  <table><thead><tr><th>#</th><th>Player</th><th>Frags</th></tr></thead><tbody id="scores"></tbody></table>
+  <p class="muted">This is <a href="https://openarena.ws/" rel="noreferrer">OpenArena</a> on the ioquake3 engine:
+    <a href="dist/CREDITS.txt">who made it</a>, <a href="dist/COPYING.txt">its licence</a>, the GPL, and
+    <a href="dist/source.tar.gz">its source</a>.</p>
+  <script type="module" src="page.js"></script>
+</body>
+</html>

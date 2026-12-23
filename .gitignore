@@ -1,0 +1,3 @@
+# Built by `just build`, and what it's built from
+/dist/
+/work/

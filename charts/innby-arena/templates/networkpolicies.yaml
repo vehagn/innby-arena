@@ -1,0 +1,78 @@
+{{- /* Guests reach the game, and it reaches only the internal port of Innby's site, which is
+in the same namespace. */}}
+{{- with .Values.networkPolicy }}
+{{- if .enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "innby-arena.fullname" $ }}
+  labels:
+    {{- include "innby-arena.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "innby-arena.selectorLabels" $ | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - {{- with .ingressFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      ports:
+        - { port: 8084, protocol: TCP }
+  egress:
+    - ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: innby
+              app.kubernetes.io/component: web
+      ports:
+        - { port: 8083, protocol: TCP }
+{{- end }}
+{{- end }}
+{{- with .Values.ciliumNetworkPolicy }}
+{{- if .enabled }}
+{{- if not (or .ingressFromEntities .ingressFromEndpoints) }}
+{{- fail "ciliumNetworkPolicy: name who may reach the game, in ingressFromEntities or ingressFromEndpoints" }}
+{{- end }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "innby-arena.fullname" $ }}
+  labels:
+    {{- include "innby-arena.labels" $ | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "innby-arena.selectorLabels" $ | nindent 6 }}
+  ingress:
+    {{- with .ingressFromEntities }}
+    - fromEntities:
+        {{- toYaml . | nindent 8 }}
+      toPorts:
+        - ports: [{ port: "8084", protocol: TCP }]
+    {{- end }}
+    {{- with .ingressFromEndpoints }}
+    - fromEndpoints:
+        {{- toYaml . | nindent 8 }}
+      toPorts:
+        - ports: [{ port: "8084", protocol: TCP }]
+    {{- end }}
+  egress:
+    - toEndpoints:
+        {{- toYaml .dnsEndpoints | nindent 8 }}
+      toPorts:
+        - ports: [{ port: "53", protocol: ANY }]
+          rules: { dns: [{ matchPattern: "*" }] }
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/part-of: innby
+            app.kubernetes.io/component: web
+      toPorts:
+        - ports: [{ port: "8083", protocol: TCP }]
+{{- end }}
+{{- end }}

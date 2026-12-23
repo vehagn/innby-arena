@@ -1,0 +1,93 @@
+# Arena's settings. As part of Innby's chart they're under `arena` there, with
+# `arena.enabled`; the ones without a default must be set, and `helm install` says which.
+
+# Where guests reach the game: a hostname of its own, never Innby's, where a game could read
+# guests' links. E.g. https://arena.example.com.
+url: ""
+
+# Innby's internal API, which takes the scores, e.g. http://innby-internal:8083. As part of
+# Innby's chart it's the one that chart makes.
+internalUrl: ""
+
+# The game's key, from `innby game-key arena`: a Secret you made, or the key itself, which
+# goes into one the chart makes.
+key:
+  existingSecret: ""
+  existingSecretKey: INNBY_GAME_KEY_ARENA
+  value: ""
+
+# The most matches at once, of up to eight guests each. A match takes about 90 MB while it
+# lasts, however many play in it, so change the memory limit with it.
+matches: 8
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { memory: 1Gi }
+
+image:
+  repository: ghcr.io/vehagn/innby-arena
+  # Defaults to v{appVersion}, the release the chart came with.
+  tag: ""
+  # Pins the image by digest, e.g. sha256:…, over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+# A route on the Gateway API for url's hostname. A match is a WebSocket for as long as it
+# lasts, so whatever is in front has to leave those open for four minutes.
+httpRoute:
+  enabled: false
+  annotations: {}
+  # e.g. [{ name: external, namespace: gateway }]
+  parentRefs: []
+
+# An Ingress, if you'd rather.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # e.g. [{ secretName: arena-tls, hosts: [arena.example.com] }]
+  tls: []
+
+# A Kubernetes NetworkPolicy that lets the game reach Innby's internal API and nothing else.
+networkPolicy:
+  enabled: false
+  # Who may reach the game, e.g. your ingress controller's namespace. Anyone when empty.
+  ingressFrom: []
+
+# A CiliumNetworkPolicy instead, for a cluster with Cilium's CRDs.
+ciliumNetworkPolicy:
+  enabled: false
+  # Who may reach the game: Cilium entities, such as ingress for Cilium's own Gateway API
+  # and Ingress, and endpoint selectors.
+  ingressFromEntities: [ingress]
+  ingressFromEndpoints: []
+  # The cluster's DNS.
+  dnsEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s-app: kube-dns
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]

@@ -1,0 +1,17 @@
+apiVersion: v2
+name: innby-arena
+description: >-
+  Arena, a shooter in the browser for the guests of an event in Innby: OpenArena, in
+  matches on a server of its own, which counts the frags.
+type: application
+# The chart is released with the game, under the same version.
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/vehagn/innby-arena
+sources:
+  - https://github.com/vehagn/innby-arena
+keywords: [game, openarena, innby]
+maintainers:
+  - name: Vegard Hagen
+    url: https://github.com/vehagn
