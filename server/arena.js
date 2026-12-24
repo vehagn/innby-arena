@@ -4,13 +4,16 @@
 // its player does, so there's no score for it to make up. See README.md.
 //
 // A guest plays the bots alone, for a score, or together with others at their event, for
-// the fun of it: in a match with friends, frags are theirs to give away.
+// the fun of it: in a match with friends, frags are theirs to give away. Whoever starts a
+// match chooses its map, and those who join it play there.
 import { existsSync } from "node:fs";
 import { Worker } from "node:worker_threads";
 
+import { MAPS } from "../page/maps.js";
+
 /** Matches at once: each takes about 90 MB, and under a tenth of a processor's core with eight guests. */
 const MOST_MATCHES = Number(process.env.ARENA_MATCHES || 8);
-/** Guests in one, as the map and match.cfg have room for. */
+/** Guests in one, as every map and match.cfg have room for. */
 const MOST_GUESTS = 8;
 
 export const limits = {
@@ -44,6 +47,7 @@ export function plain(name) {
 class Match {
   #thread;
   #matches;
+  #map;
   #event;
   #together;
   /** Who's in it, by seat: their connection and name, and what settles their round. */
@@ -52,9 +56,10 @@ class Match {
   #began = null;
   #late = null;
 
-  constructor(thread, matches, { event, together }) {
+  constructor(thread, matches, { map, event, together }) {
     this.#thread = thread;
     this.#matches = matches;
+    this.#map = map;
     this.#event = event;
     this.#together = together;
     matches.add(this);
@@ -108,7 +113,7 @@ class Match {
     if (packet) {
       if (connection && connection.waiting < MOST_WAITING) connection.send(packet);
     } else if (ready) {
-      connection?.send(JSON.stringify({ ready: true, name }));
+      connection?.send(JSON.stringify({ ready: true, name, map: this.#map }));
     } else if (gone) {
       this.#leave(seat);
     } else if (began) {
@@ -151,7 +156,7 @@ class Match {
   }
 }
 
-/** What plays the rounds, each match in a thread that `start` makes. */
+/** What plays the rounds, each match in a thread that `start(map)` makes. */
 export function arena(start, most = MOST_MATCHES) {
   const matches = new Set();
   return async (connection, { event, name, asks }) => {
@@ -159,13 +164,15 @@ export function arena(start, most = MOST_MATCHES) {
     let match = together && [...matches].find((match) => match.open(event));
     if (!match) {
       if (matches.size >= most) return { error: "full" };
-      match = new Match(start(), matches, { event, together });
+      const { id: map } = MAPS.find(({ id }) => id === asks.map) ?? MAPS[0];
+      match = new Match(start(map), matches, { map, event, together });
     }
     return match.play(connection, name);
   };
 }
 
-export const play = arena(() => new Worker(new URL("match.js", import.meta.url), {
+export const play = arena((map) => new Worker(new URL("match.js", import.meta.url), {
+  workerData: { map },
   // Nothing of this process's environment, where the game's key is.
   env: {},
   resourceLimits: { maxOldGenerationSizeMb: 64 },

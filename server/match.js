@@ -1,14 +1,14 @@
-// One match of Arena, in a thread of its own that arena.js starts: the game's server, in
-// WebAssembly, with its bots and the guests who join, each at a seat of their own. It says
-// when it's ready for them, starts the clock once the first is in, says who's gone, and how
-// many frags each has when the time is up.
+// One match of Arena, in a thread of its own that arena.js starts, on the map it says: the
+// game's server, in WebAssembly, with its bots and the guests who join, each at a seat of
+// their own. It says when it's ready for them, starts the clock once the first is in, says
+// who's gone, and how many frags each has when the time is up.
 import { readFileSync } from "node:fs";
-import { parentPort } from "node:worker_threads";
+import { parentPort, workerData } from "node:worker_threads";
 
 import ioq3ded from "../dist/server/ioq3ded.js";
 
-/** How long a guest has to join, while their browser loads the map. */
-const JOIN_MS = 60_000;
+/** How long a guest has to join, while their browser downloads the map and loads it. */
+const JOIN_MS = 120_000;
 /** How often to look whether they have, and whether the time is up. */
 const LOOK_MS = 50;
 
@@ -25,7 +25,8 @@ const settings = {
   net_enabled: 0,
   dedicated: 1,
   sv_pure: 0,
-  // As much memory as this map and its bots need, in megabytes, and some.
+  innby_map: `map ${workerData.map}`,
+  // As much memory as the maps and their bots need, in megabytes, and some.
   com_hunkMegs: 24,
   com_zoneMegs: 16,
 };
@@ -42,7 +43,10 @@ const match = await ioq3ded({
   printErr: () => {},
   preRun: [({ FS }) => {
     FS.mkdirTree("/baseoa");
-    FS.writeFile("/baseoa/server.pk3", readFileSync(new URL("../dist/server/server.pk3", import.meta.url)));
+    for (const file of ["server.pk3", `maps/${workerData.map}.pk3`]) {
+      const data = readFileSync(new URL(`../dist/server/${file}`, import.meta.url));
+      FS.writeFile(`/baseoa/${file.split("/").at(-1)}`, data);
+    }
   }],
 });
 

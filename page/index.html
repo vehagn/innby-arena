@@ -17,10 +17,14 @@
   <p>Three minutes, and everyone for themselves. Alone, you're up against three bots, and your score
     is your frags. Together, up to eight from the event are in one match, with bots if you're few.
     It's for the fun of it, so it isn't on the high scores. The others have two minutes to join you.</p>
+  <fieldset id="maps">
+    <legend>Map</legend>
+    <p class="muted">Together, whoever's first in the match chooses.</p>
+  </fieldset>
   <div id="stage">
     <canvas id="canvas"></canvas>
     <div id="cover">
-      <p id="status" aria-live="polite">It downloads about 30 MB the first time.</p>
+      <p id="status" aria-live="polite">It downloads about 30 MB the first time, and up to 5 MB for another map.</p>
       <ol id="standings"></ol>
       <progress id="progress" max="1" value="0" aria-label="Downloading" hidden></progress>
       <div class="row">

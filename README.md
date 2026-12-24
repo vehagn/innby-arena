@@ -1,10 +1,10 @@
 # Arena for Innby
 
 [OpenArena](https://openarena.ws/), a free shooter on Quake III Arena's engine, as a
-minigame for [Innby](https://github.com/vehagn/innby): one map, three bots, three minutes,
-and the player's frags on the event's high score table. Or up to eight guests of an event
-play each other. They play in their browsers, on computers with a mouse and a keyboard, in
-a match on this game's server, which counts the frags.
+minigame for [Innby](https://github.com/vehagn/innby): a map of the player's choice, three
+bots, three minutes, and the player's frags on the event's high score table. Or up to eight
+guests of an event play each other. They play in their browsers, on computers with a mouse
+and a keyboard, in a match on this game's server, which counts the frags.
 
 Innby knows nothing of it but its name, where it is and its key. It's in a repository of its
 own because it's big, takes a gigabyte to build, and is under the GPL, and Innby is none of
@@ -67,11 +67,11 @@ chart gives it 1 GB, which is for eight.
 |---|---|
 | `build/` | `build.sh` fetches the engine, the game's code, OpenArena's data and Emscripten, each pinned, and builds `dist/` |
 | `build/engine.patch` | What's changed in the engine: its server is built for Node.js, its packets go through JavaScript, and the page and the server get the few calls they need |
-| `build/files.txt`, `pack.py` | Which of OpenArena's files the map and its players need, and what packs them, for the browser and for the server |
-| `build/match.cfg` | The round, on the server: its map, bots and length |
+| `build/files.txt`, `maps/`, `pack.py` | Which of OpenArena's files every match needs, and which each map does, and what packs them, for the browser and for the server |
+| `build/match.cfg` | The round, on the server: its bots and length |
 | `build/default.cfg`, `player.cfg` | The keys, and what else is the guest's own |
 | `server/` | `serve.js` serves it all, `rounds.js` says who may play, `arena.js` and `match.js` run the matches, each in a thread of its own, and `innby.js` is all that asks anything of Innby |
-| `page/` | The page: `page.js` starts the engine in the browser, and joins it to a match |
+| `page/` | The page: `page.js` starts the engine in the browser, and joins it to a match. `maps.js` has the maps to choose from, for the server too, and `maps/` a picture of each |
 | `charts/innby-arena/` | The Helm chart |
 
 The engine is its own client and server, as in any game of Quake over a network, both in
@@ -93,8 +93,8 @@ mouse, since it isn't the browser's to pause, and one whose connection is lost h
 **Playing together**, guests share a match with others at their event, and never with those
 at another. The first to choose it starts one, and others can join in its first two minutes,
 up to eight; whoever comes later, or ninth, starts another. Bots make up the numbers to four,
-and make way for guests after that. The map has nine places to start from, so more than eight
-players would land on each other.
+and make way for guests after that. Every map has nine places to start from or more, so more
+than eight players would land on each other.
 
 At the end everyone sees everyone's frags, but they aren't scores: friends could stand still
 for each other, and seven players don't compare with three bots.
@@ -102,6 +102,20 @@ for each other, and seven players don't compare with three bots.
 Players see each other's names as Innby's guest list shows them, whatever their browsers say,
 and can't write to each other. The game has only plain letters, so Åse is Ase in it and 王明
 is Guest and a number, but the list at the end has every name as it is.
+
+**There are five maps**, small ones for the few and large ones for a full match. Someone who
+plays alone chooses theirs, and so does whoever starts a match together: the others join them
+there. All the scores are in one table, whichever map they're from, since everyone has the same
+choice. The browser downloads 28 MB the first time, and then 1 to 5 MB for each map, once
+it's to be played on.
+
+| Map | | Places to start from | Download | Frags in all, by four bots and by eight |
+|---|---|---|---|---|
+| Aggressive Tendencies (`aggressor`) | Small | 9 | 1.0 MB | 13, 49 |
+| Shine in the Atmosphere (`oa_shine`) | Medium | 13 | 1.4 MB | 13, 39 |
+| Slime Facility (`slimefac`) | Medium | 16 | 2.4 MB | 11, 42 |
+| Strange House (`oa_shouse`) | Large | 20 | 2.0 MB | 6, 44 |
+| Monastery at Night (`czest1dm`) | Large | 30 | 4.6 MB | 8, 30 |
 
 **Guests are told before they join.** Innby's privacy notice leaves it to a game's own page to
 say that others see who's playing, so this one does, beside the button and in each of Innby's
@@ -135,6 +149,15 @@ just chart   # lints and renders the chart, and checks what comes out
 dpkg-deb. `dist/` is the same for every machine, so one built elsewhere will do. After a
 change in `build/`, `match.cfg` too, build it again.
 
+**To add a map**, one of OpenArena's with an `.aas`, by which the bots know it, and nine
+`info_player_deathmatch` or more:
+
+1. List the files that it alone needs in `build/maps/{id}.txt`. Playing it with all of the
+   data and `+set fs_debug 1` has the engine say what it opens. What's in another map's list
+   too goes in `build/files.txt` instead.
+2. Add it to `page/maps.js`, with a picture of it as `page/maps/{id}.jpg`, 480 by 270.
+3. `just build`, and `just test`, which plays it for a moment.
+
 To play it with an Innby from a checkout (`just up` there), add this to its `.env`, and
 start this one with the key `just innby game-key arena` prints, in `INNBY_GAME_KEY_ARENA`:
 
@@ -149,13 +172,14 @@ CI builds and tests every change. On `main` it publishes the image as `latest`, 
 ## Licences
 
 What was written for this game, in `server/`, `page/`, `test/` and `charts/`, is under the
-[MIT licence](LICENCE), as Innby is. The rest isn't:
+[MIT licence](LICENCE), as Innby is, but for the pictures in `page/maps/`, which are of
+OpenArena's maps and go by its licence. The rest isn't:
 
 | Part | From | Licence |
 |---|---|---|
 | The engine, and `build/engine.patch` | [ioquake3](https://github.com/ioquake/ioq3) | [GPL-2.0-or-later](build/COPYING.txt) |
 | The game's code | [OpenArena/gamecode](https://github.com/OpenArena/gamecode) | GPL-2.0-or-later |
-| The map, models, textures, sounds and music | OpenArena 0.8.8, as [Ubuntu packages it](https://packages.ubuntu.com/source/noble/openarena-data) | GPL-2.0-or-later |
+| The maps, models, textures, sounds and music | OpenArena 0.8.8, as [Ubuntu packages it](https://packages.ubuntu.com/source/noble/openarena-data) | GPL-2.0-or-later |
 
 None of it is Quake III Arena's: only that game's engine is free, not its maps, models,
 textures or sounds.
