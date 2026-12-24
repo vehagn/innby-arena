@@ -23,6 +23,15 @@
   </fieldset>
   <div id="stage">
     <canvas id="canvas"></canvas>
+    <!-- For the thumbs (touch.js). A button's key is by its number in the engine's keycodes.h,
+         and does what build/default.cfg says: Enter shoots, Space jumps, E changes weapon. -->
+    <div id="pad" hidden>
+      <div id="stick"></div>
+      <button type="button" data-key="13">Shoot</button>
+      <button type="button" data-key="32">Jump</button>
+      <button type="button" data-key="101">Weapon</button>
+    </div>
+    <button id="leave" type="button" hidden>Leave</button>
     <div id="cover">
       <p id="status" aria-live="polite">It downloads about 30 MB the first time, and up to 5 MB for another map.</p>
       <ol id="standings"></ol>
@@ -33,12 +42,14 @@
       </div>
       <p id="names" hidden></p>
       <div id="settings" class="row" hidden>
-        <label>Mouse speed <input id="speed" type="range" min="1" max="15" step="0.5" value="5"></label>
+        <label>Turning speed <input id="speed" type="range" min="1" max="15" step="0.5" value="5"></label>
         <button id="full" class="quiet" type="button">Full screen</button>
       </div>
     </div>
   </div>
-  <p class="muted"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to move, <kbd>Space</kbd> to jump,
+  <p class="muted touch">On a touch screen, hold it sideways. Your left thumb moves you, from wherever you put it
+    down. Your right one aims, also while it's on a button. The match goes on if you leave it.</p>
+  <p class="muted mouse"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to move, <kbd>Space</kbd> to jump,
     <kbd>C</kbd> to crouch. Aim and shoot with the mouse, zoom with its right button, and change weapon
     with its wheel or <kbd>1</kbd> to <kbd>9</kbd>. <kbd>Esc</kbd> lets go of the mouse, but the match
     goes on.</p>

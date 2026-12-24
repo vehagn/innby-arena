@@ -29,7 +29,7 @@ index 6948845..f535a1d 100644
  
  if(EMSCRIPTEN_PRELOAD_FILE)
 diff --git a/code/client/cl_main.c b/code/client/cl_main.c
-index d8c8c66..e0b63bb 100644
+index d8c8c66..0aa8763 100644
 --- a/code/client/cl_main.c
 +++ b/code/client/cl_main.c
 @@ -22,6 +22,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
@@ -43,7 +43,7 @@ index d8c8c66..e0b63bb 100644
  #include <limits.h>
  
  #include "../sys/sys_local.h"
-@@ -4760,3 +4764,36 @@ qboolean CL_CDKeyValidate( const char *key, const char *checksum ) {
+@@ -4760,3 +4764,52 @@ qboolean CL_CDKeyValidate( const char *key, const char *checksum ) {
  	return qfalse;
  #endif
  }
@@ -55,8 +55,8 @@ index d8c8c66..e0b63bb 100644
 +INNBY
 +
 +What the page around the game asks of it: to join the match at the other end of the
-+page's connection, whether it's in it, to be quiet, and to turn the mouse's speed. That it
-+rests between matches is in sys_main.c.
++page's connection, whether it's in it, to be quiet, to turn the mouse's speed, and to play
++by touch. That it rests between matches is in sys_main.c.
 +
 +===============================================================================
 +*/
@@ -78,6 +78,22 @@ index d8c8c66..e0b63bb 100644
 +
 +EMSCRIPTEN_KEEPALIVE void Innby_MouseSpeed( float speed ) {
 +	Cvar_SetValue( "sensitivity", speed );
++}
++
++// From a touch screen: to walk, from -1 to 1 each way, to look around as a mouse moved that
++// far does, and to press and let go of a key, by its number in keycodes.h.
++EMSCRIPTEN_KEEPALIVE void Innby_Walk( float forward, float right ) {
++	// As a stick would, held as far as it takes for full speed, which is 127.
++	cl.joystickAxis[j_forward_axis->integer] = forward * 127 / j_forward->value;
++	cl.joystickAxis[j_side_axis->integer] = right * 127 / j_side->value;
++}
++
++EMSCRIPTEN_KEEPALIVE void Innby_Look( int right, int down ) {
++	Com_QueueEvent( 0, SE_MOUSE, right, down, 0, NULL );
++}
++
++EMSCRIPTEN_KEEPALIVE void Innby_Press( int key, int down ) {
++	Com_QueueEvent( 0, SE_KEY, key, down, 0, NULL );
 +}
 +#endif
 diff --git a/code/qcommon/common.c b/code/qcommon/common.c
