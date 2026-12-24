@@ -27,3 +27,14 @@ fails --set httpRoute.enabled=true
 fails --set httpRout.enabled=true
 fails --set ciliumNetworkPolicy.enabled=true --set ciliumNetworkPolicy.ingressFromEntities=null
 echo "The chart refuses the settings that can't work."
+# Kustomize, from 5.8 on, leaves it to a chart to say what namespace its resources are in,
+# and one that doesn't say lands wherever Argo CD puts the rest.
+for values in "$chart"/ci/*.yaml; do
+  adrift="$(helm template innby "$chart" --namespace party --values "$values" \
+    | perl -0777 -ne 'for (split /^---\n/m) {
+        next unless /^kind: (.*)/m;
+        print " $1" unless /^metadata:\n  name: .*\n  namespace: "party"$/m;
+      }')"
+  [[ -z "$adrift" ]] || { echo "expected the release's namespace, with $values, on:$adrift" >&2; exit 1; }
+done
+echo "The chart's resources are all in the release's namespace."
