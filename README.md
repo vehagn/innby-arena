@@ -84,7 +84,8 @@ browser sends which keys are down and where the mouse points, and draws what com
 
 **Starting it** is the slow part, above all on a phone. By itself, the engine has the browser
 compile its 115 graphics programs twice before the first match. Here each is compiled when it's
-first drawn with, which comes to about 15.
+first drawn with, which comes to about 15. The browser can do nothing else while the engine
+loads, so the page says beforehand what comes next, and why if the engine stops.
 
 **Scores can't be made up.** The frags are the server's own count, of a match that lasts
 three minutes by its own clock, and nothing the browser sends is a score. The server takes

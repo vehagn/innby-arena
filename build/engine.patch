@@ -29,7 +29,7 @@ index 6948845..f535a1d 100644
  
  if(EMSCRIPTEN_PRELOAD_FILE)
 diff --git a/code/client/cl_main.c b/code/client/cl_main.c
-index d8c8c66..0aa8763 100644
+index d8c8c66..e0233cd 100644
 --- a/code/client/cl_main.c
 +++ b/code/client/cl_main.c
 @@ -22,6 +22,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
@@ -43,7 +43,7 @@ index d8c8c66..0aa8763 100644
  #include <limits.h>
  
  #include "../sys/sys_local.h"
-@@ -4760,3 +4764,52 @@ qboolean CL_CDKeyValidate( const char *key, const char *checksum ) {
+@@ -4760,3 +4764,67 @@ qboolean CL_CDKeyValidate( const char *key, const char *checksum ) {
  	return qfalse;
  #endif
  }
@@ -55,7 +55,7 @@ index d8c8c66..0aa8763 100644
 +INNBY
 +
 +What the page around the game asks of it: to join the match at the other end of the
-+page's connection, whether it's in it, to be quiet, to turn the mouse's speed, and to play
++page's connection, how far it's come into it, to be quiet, to turn the mouse's speed, and to play
 +by touch. That it rests between matches is in sys_main.c.
 +
 +===============================================================================
@@ -67,8 +67,23 @@ index d8c8c66..0aa8763 100644
 +	Cbuf_AddText( "connect match\n" );
 +}
 +
-+EMSCRIPTEN_KEEPALIVE int Innby_Playing( void ) {
-+	return clc.state == CA_ACTIVE && cl.snap.valid;
++// How far: 1 while it asks to join, 2 when it's in and loads the map, 3 when it has, but for
++// the first picture, and 4 when it plays. 0 is before all that, or after it went wrong.
++EMSCRIPTEN_KEEPALIVE int Innby_Step( void ) {
++	switch ( clc.state ) {
++		case CA_CONNECTING:
++		case CA_CHALLENGING:
++			return 1;
++		case CA_CONNECTED:
++		case CA_LOADING:
++			return 2;
++		case CA_PRIMED:
++			return 3;
++		case CA_ACTIVE:
++			return cl.snap.valid ? 4 : 0;
++		default:
++			return 0;
++	}
 +}
 +
 +EMSCRIPTEN_KEEPALIVE void Innby_Mute( int mute ) {
@@ -631,10 +646,21 @@ index 88435bf..324ce99 100644
 +}
 +#endif
 diff --git a/code/sys/sys_main.c b/code/sys/sys_main.c
-index e3b63cb..a809bf8 100644
+index e3b63cb..9a14b6e 100644
 --- a/code/sys/sys_main.c
 +++ b/code/sys/sys_main.c
-@@ -777,6 +777,24 @@ void Sys_SigHandler( int signal )
+@@ -458,6 +458,10 @@ void Sys_Error( const char *error, ... )
+ 	Q_vsnprintf (string, sizeof(string), error, argptr);
+ 	va_end (argptr);
+ 
++#ifdef __EMSCRIPTEN__
++	// Innby: as any other error is said, for the page to pass on.
++	Sys_Print( va( "ERROR: %s\n", string ) );
++#endif
+ 	Sys_ErrorDialog( string );
+ 
+ 	Sys_Exit( 3 );
+@@ -777,6 +781,24 @@ void Sys_SigHandler( int signal )
  		Sys_Exit( 2 );
  }
  
@@ -659,7 +685,7 @@ index e3b63cb..a809bf8 100644
  /*
  =================
  main
-@@ -887,8 +905,11 @@ int main( int argc, char **argv )
+@@ -887,8 +909,11 @@ int main( int argc, char **argv )
  	signal( SIGTERM, Sys_SigHandler );
  	signal( SIGINT, Sys_SigHandler );
  

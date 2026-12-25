@@ -285,7 +285,9 @@ body:has(.whole) {
   text-align: center;
 }
 
+#busy[hidden],
 #names[hidden],
+#step:empty,
 #standings:empty,
 #cover[hidden],
 #cover .row[hidden] {
@@ -296,6 +298,52 @@ body:has(.whole) {
   margin: 0;
   font-size: 1.25rem;
   font-weight: 600;
+}
+
+#step {
+  max-width: 34rem;
+  margin: 0;
+}
+
+/* That it's at work. The engine keeps the page from doing anything else while it loads, and
+   only what's moved like this goes on moving meanwhile. */
+#busy {
+  width: 12rem;
+  height: 0.4rem;
+  overflow: hidden;
+  border-radius: 0.2rem;
+  background: rgb(255 255 255 / 20%);
+}
+
+#busy::after {
+  content: "";
+  display: block;
+  width: 30%;
+  height: 100%;
+  border-radius: inherit;
+  background: #ece8df;
+  animation: busy 1.2s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes busy {
+  to {
+    transform: translateX(233%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #busy::after {
+    width: 100%;
+    animation-name: pulse;
+    will-change: opacity;
+  }
+}
+
+@keyframes pulse {
+  to {
+    opacity: 30%;
+  }
 }
 
 #standings {
