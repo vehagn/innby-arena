@@ -152,6 +152,7 @@ just test    # node --test; with dist/ there, on a real match too
 just serve   # on :8084; without a key anyone may play, and no scores are kept
 just image   # the image, for this machine
 just chart   # lints and renders the chart, and checks what comes out
+just release 0.2.0   # bumps the version, tags it, and once you say so, publishes it
 ```
 
 `just build` needs Linux, with git, curl, unzip, cmake, make, a C and a C++ compiler,
@@ -183,6 +184,9 @@ INNBY_GAME_URL_ARENA=http://localhost:8084
 
 CI builds and tests every change. On `main` it publishes the image as `latest`, and for a tag
 `v1.2.3` as that, with the chart, whose `version` and `appVersion` have to be the tag's.
+`just release` sees to that, and makes the GitHub release too, so it needs
+[`gh`](https://cli.github.com). Innby's chart names the version of this one that it brings
+along, so a release gets to Innby once that's changed there.
 
 ## Licences
 
