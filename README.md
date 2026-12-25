@@ -37,7 +37,7 @@ nothing of Innby's image or Secret then, so it has to be given the key, which In
 ```sh
 kubectl create secret generic innby-arena-key --namespace innby \
   --from-literal=INNBY_GAME_KEY_ARENA="$(innby game-key arena)"
-helm install innby-arena oci://ghcr.io/vehagn/charts/innby-arena --version 0.2.0 \
+helm install innby-arena oci://ghcr.io/vehagn/charts/innby-arena --version 0.3.0 \
   --namespace innby --values arena-values.yaml --set internalUrl=http://innby-internal:8083 \
   --set key.existingSecret=innby-arena-key
 ```
