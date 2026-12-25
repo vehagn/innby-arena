@@ -36,7 +36,7 @@ It can be installed by itself too, in the namespace Innby is in. The values are 
 without `arena:` around them, and `internalUrl` says where Innby's internal API is:
 
 ```sh
-helm install innby-arena oci://ghcr.io/vehagn/charts/innby-arena --version 0.1.0 \
+helm install innby-arena oci://ghcr.io/vehagn/charts/innby-arena --version 0.2.0 \
   --namespace innby --values arena-values.yaml --set internalUrl=http://innby-internal:8083
 ```
 

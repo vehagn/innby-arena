@@ -5,8 +5,8 @@ description: >-
   matches on a server of its own, which counts the frags.
 type: application
 # The chart is released with the game, under the same version.
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.2.0
+appVersion: "0.2.0"
 kubeVersion: ">=1.27.0-0"
 home: https://github.com/vehagn/innby-arena
 sources:
