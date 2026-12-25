@@ -1,10 +1,13 @@
 // What's asked of Innby, as its docs/games.md has it: the one thing the two share.
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
-import { Innby } from "../server/innby.js";
+import { Innby, gameKey } from "../server/innby.js";
 
 test("Innby is asked with the game's key and the guest's token, and for a name only when it's to be seen", async (t) => {
   const asked = [];
@@ -33,4 +36,19 @@ test("Innby is asked with the game's key and the guest's token, and for a name o
     ["GET", "/internal/games/arena/player?lang=nb&name=true", "Bearer key", "kari", ""],
     ["GET", "/internal/games/arena/scores?lang=en", "Bearer key", "ola", ""],
   ]);
+});
+
+test("the key is in its variable, or in its file, which has to be there", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "keys-"));
+  t.after(() => rm(folder, { recursive: true }));
+  const files = { INNBY_GAME_KEYS_DIR: folder };
+  // Without a key anyone may play, so that's only when neither is set.
+  assert.equal(await gameKey("arena", {}), undefined);
+  assert.equal(await gameKey("arena", { INNBY_GAME_KEY_ARENA: "" }), undefined);
+  await assert.rejects(gameKey("arena", files), { code: "ENOENT" });
+  await writeFile(join(folder, "arena"), "\n");
+  await assert.rejects(gameKey("arena", files), /arena is empty/);
+  await writeFile(join(folder, "arena"), "from-the-file");
+  assert.equal(await gameKey("arena", files), "from-the-file");
+  assert.equal(await gameKey("arena", { ...files, INNBY_GAME_KEY_ARENA: "its-own" }), "its-own");
 });

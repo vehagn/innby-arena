@@ -6,6 +6,8 @@
 //                          (http://localhost:8083; in a cluster, its internal Service)
 //   INNBY_GAME_KEY_ARENA   the game's key, from `innby game-key arena`; without it, anyone
 //                          may play, and no scores are kept
+//   INNBY_GAME_KEYS_DIR    or a folder with the key in a file, `arena`, as
+//                          `innby game-key --dir` writes it
 //   ARENA_MATCHES          how many matches there are at once (8), at about 90 MB each
 //
 // Put a proxy in front for HTTPS.
@@ -18,7 +20,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
 import { built, limits, play } from "./arena.js";
-import { Innby } from "./innby.js";
+import { Innby, gameKey } from "./innby.js";
 import { rounds } from "./rounds.js";
 
 if (!built) {
@@ -28,7 +30,7 @@ if (!built) {
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const port = Number(process.env.PORT || 8084);
-const key = process.env.INNBY_GAME_KEY_ARENA;
+const key = await gameKey("arena");
 if (!key) console.warn("no INNBY_GAME_KEY_ARENA, so anyone may play, and no scores are kept");
 const innby = key ? new Innby(process.env.INNBY_INTERNAL_URL || "http://localhost:8083", "arena", key) : null;
 const api = rounds(play, innby, limits);
