@@ -87,6 +87,10 @@ compile its 115 graphics programs twice before the first match. Here each is com
 first drawn with, which comes to about 15. The browser can do nothing else while the engine
 loads, so the page says beforehand what comes next, and why if the engine stops.
 
+**The light** is worked out in 32 bits. By itself, the engine asks for `mediump`, which many
+phones take to mean 16: too few, so that walls came out white. A computer mostly uses 32
+whatever it's asked for, so look at a change to how things are drawn on a phone as well.
+
 **Scores can't be made up.** The frags are the server's own count, of a match that lasts
 three minutes by its own clock, and nothing the browser sends is a score. The server takes
 only what playing needs. Someone who only looks on has no score, though the engine shows them
