@@ -13,18 +13,12 @@ those.
 ## Installing it
 
 Innby's chart has this one in it, to turn on with `arena.enabled`. The game needs a hostname
-of its own, and its key, which Innby prints:
-
-```sh
-kubectl create secret generic innby-arena-key \
-  --from-literal=INNBY_GAME_KEY_ARENA="$(innby game-key arena)"
-```
+of its own:
 
 ```yaml
 arena:
   enabled: true
   url: https://arena.example.com
-  key: { existingSecret: innby-arena-key }
   httpRoute:
     enabled: true
     parentRefs: [{ name: external, namespace: gateway }]
@@ -32,12 +26,20 @@ arena:
 
 Hosts then turn Arena on for an event, on its Games tab.
 
+Its key, which proves to Innby that a score is from the game, is worked out as the pod
+starts: an init container with Innby's image has the link key it comes from, and leaves the
+game only its own. One that's given in `key` is used instead.
+
 It can be installed by itself too, in the namespace Innby is in. The values are the same,
-without `arena:` around them, and `internalUrl` says where Innby's internal API is:
+without `arena:` around them, and `internalUrl` says where Innby's internal API is. It knows
+nothing of Innby's image or Secret then, so it has to be given the key, which Innby prints:
 
 ```sh
+kubectl create secret generic innby-arena-key --namespace innby \
+  --from-literal=INNBY_GAME_KEY_ARENA="$(innby game-key arena)"
 helm install innby-arena oci://ghcr.io/vehagn/charts/innby-arena --version 0.2.0 \
-  --namespace innby --values arena-values.yaml --set internalUrl=http://innby-internal:8083
+  --namespace innby --values arena-values.yaml --set internalUrl=http://innby-internal:8083 \
+  --set key.existingSecret=innby-arena-key
 ```
 
 Innby then has to be told of it, in its own values:

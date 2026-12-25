@@ -9,8 +9,10 @@ url: ""
 # Innby's chart it's the one that chart makes.
 internalUrl: ""
 
-# The game's key, from `innby game-key arena`: a Secret you made, or the key itself, which
-# goes into one the chart makes.
+# The game's key. As part of Innby's chart, leave these empty, and it's worked out from
+# Innby's link key as the pod starts. By itself, this chart has to be given it, from
+# `innby game-key arena`: a Secret you made, or the key itself, which goes into one the
+# chart makes.
 key:
   existingSecret: ""
   existingSecretKey: INNBY_GAME_KEY_ARENA

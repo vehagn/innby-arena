@@ -1,8 +1,19 @@
+{{- /* The game's Deployment. As part of Innby's chart, that one renders it, with an init
+container that works the key out, since it alone knows the image and the Secret that takes: a
+chart can't see into the one it's part of. It passes
+  arena    this chart's own context
+  keyInit  the init container, which puts the key in the volume `keys`, as the file `arena`
+  linkKey  the link key the key comes from, if it's in the values, so a new one rolls the pod
+A key that's given in the values is used instead. */}}
+{{- define "innby-arena.deployment" -}}
+{{- $keyInit := .keyInit }}
+{{- $linkKey := .linkKey }}
+{{- with .arena }}
 {{- $key := .Values.key }}
-{{- if not (or $key.existingSecret $key.value) }}
+{{- $given := or $key.existingSecret $key.value }}
+{{- if not (or $given $keyInit) }}
 {{- fail "key: the game's key, from `innby game-key arena`, in existingSecret or value" }}
 {{- end }}
-{{- $hostname := include "innby-arena.hostname" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,7 +35,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       annotations:
-        checksum/key: {{ $key.value | sha256sum }}
+        checksum/key: {{ ternary $key.value (default "" $linkKey) (not (empty $given)) | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -48,6 +59,14 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if not $given }}
+      initContainers:
+        {{- $keyInit | nindent 8 }}
+      volumes:
+        # In memory, as a Secret's would be.
+        - name: keys
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+      {{- end }}
       containers:
         - name: arena
           image: {{ include "innby-arena.image" . }}
@@ -56,11 +75,19 @@ spec:
             - { name: PORT, value: "8084" }
             - { name: INNBY_INTERNAL_URL, value: {{ include "innby-arena.internalUrl" . | quote }} }
             - { name: ARENA_MATCHES, value: {{ .Values.matches | quote }} }
+            {{- if $given }}
             - name: INNBY_GAME_KEY_ARENA
               valueFrom:
                 secretKeyRef:
                   name: {{ default (include "innby-arena.fullname" .) $key.existingSecret }}
                   key: {{ if $key.existingSecret }}{{ $key.existingSecretKey }}{{ else }}INNBY_GAME_KEY_ARENA{{ end }}
+            {{- else }}
+            - { name: INNBY_GAME_KEYS_DIR, value: /keys }
+            {{- end }}
+          {{- if not $given }}
+          volumeMounts:
+            - { name: keys, mountPath: /keys, readOnly: true }
+          {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           ports:
@@ -74,6 +101,13 @@ spec:
             periodSeconds: 20
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+{{- end }}
+{{- end }}
+{{- $key := .Values.key }}
+{{- $hostname := include "innby-arena.hostname" . }}
+{{- if .Chart.IsRoot }}
+{{ include "innby-arena.deployment" (dict "arena" .) }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -90,7 +124,7 @@ spec:
     - name: http
       port: {{ .Values.service.port }}
       targetPort: http
-{{- if not $key.existingSecret }}
+{{- if and $key.value (not $key.existingSecret) }}
 ---
 apiVersion: v1
 kind: Secret
