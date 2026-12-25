@@ -232,10 +232,21 @@ index 294e4c0..69a9684 100644
  		msec = 0;
  
 diff --git a/code/renderergl2/tr_glsl.c b/code/renderergl2/tr_glsl.c
-index 27271f0..15708d4 100644
+index 27271f0..d6f967b 100644
 --- a/code/renderergl2/tr_glsl.c
 +++ b/code/renderergl2/tr_glsl.c
-@@ -540,6 +540,21 @@ static void GLSL_ShowProgramUniforms(GLuint program)
+@@ -267,7 +267,9 @@ static void GLSL_GetShaderHeader( GLenum shaderType, const GLchar *extra, char *
+ 
+ 		if (qglesMajorVersion >= 2)
+ 		{
+-			Q_strcat(dest, size, "precision mediump float;\n");
++			// Phones do mediump sums in 16 bits, too few for the light, which then comes
++			// out as infinite: walls turn white.
++			Q_strcat(dest, size, "precision highp float;\n");
+ 			Q_strcat(dest, size, "precision mediump sampler2DShadow;\n");
+ 		}
+ 
+@@ -540,6 +542,21 @@ static void GLSL_ShowProgramUniforms(GLuint program)
  	}
  }
  
@@ -257,7 +268,7 @@ index 27271f0..15708d4 100644
  static int GLSL_InitGPUShader2(shaderProgram_t * program, const char *name, int attribs, const char *vpCode, const char *fpCode)
  {
  	ri.Printf(PRINT_DEVELOPER, "------- GPU shader -------\n");
-@@ -668,6 +683,14 @@ static int GLSL_InitGPUShader(shaderProgram_t * program, const char *name,
+@@ -668,6 +685,14 @@ static int GLSL_InitGPUShader(shaderProgram_t * program, const char *name,
  		}
  	}
  
@@ -272,7 +283,7 @@ index 27271f0..15708d4 100644
  	result = GLSL_InitGPUShader2(program, name, attribs, vpCode, fragmentShader ? fpCode : NULL);
  
  	return result;
-@@ -679,6 +702,9 @@ void GLSL_InitUniforms(shaderProgram_t *program)
+@@ -679,6 +704,9 @@ void GLSL_InitUniforms(shaderProgram_t *program)
  
  	GLint *uniforms = program->uniforms;
  
@@ -282,7 +293,7 @@ index 27271f0..15708d4 100644
  	size = 0;
  	for (i = 0; i < UNIFORM_COUNT; i++)
  	{
-@@ -725,15 +751,53 @@ void GLSL_InitUniforms(shaderProgram_t *program)
+@@ -725,15 +753,53 @@ void GLSL_InitUniforms(shaderProgram_t *program)
  
  void GLSL_FinishGPUShader(shaderProgram_t *program)
  {
@@ -336,7 +347,7 @@ index 27271f0..15708d4 100644
  	if (uniforms[uniformNum] == -1)
  		return;
  
-@@ -756,7 +820,10 @@ void GLSL_SetUniformInt(shaderProgram_t *program, int uniformNum, GLint value)
+@@ -756,7 +822,10 @@ void GLSL_SetUniformInt(shaderProgram_t *program, int uniformNum, GLint value)
  void GLSL_SetUniformFloat(shaderProgram_t *program, int uniformNum, GLfloat value)
  {
  	GLint *uniforms = program->uniforms;
@@ -348,7 +359,7 @@ index 27271f0..15708d4 100644
  
  	if (uniforms[uniformNum] == -1)
  		return;
-@@ -780,7 +847,10 @@ void GLSL_SetUniformFloat(shaderProgram_t *program, int uniformNum, GLfloat valu
+@@ -780,7 +849,10 @@ void GLSL_SetUniformFloat(shaderProgram_t *program, int uniformNum, GLfloat valu
  void GLSL_SetUniformVec2(shaderProgram_t *program, int uniformNum, const vec2_t v)
  {
  	GLint *uniforms = program->uniforms;
@@ -360,7 +371,7 @@ index 27271f0..15708d4 100644
  
  	if (uniforms[uniformNum] == -1)
  		return;
-@@ -805,7 +875,10 @@ void GLSL_SetUniformVec2(shaderProgram_t *program, int uniformNum, const vec2_t
+@@ -805,7 +877,10 @@ void GLSL_SetUniformVec2(shaderProgram_t *program, int uniformNum, const vec2_t
  void GLSL_SetUniformVec3(shaderProgram_t *program, int uniformNum, const vec3_t v)
  {
  	GLint *uniforms = program->uniforms;
@@ -372,7 +383,7 @@ index 27271f0..15708d4 100644
  
  	if (uniforms[uniformNum] == -1)
  		return;
-@@ -829,7 +902,10 @@ void GLSL_SetUniformVec3(shaderProgram_t *program, int uniformNum, const vec3_t
+@@ -829,7 +904,10 @@ void GLSL_SetUniformVec3(shaderProgram_t *program, int uniformNum, const vec3_t
  void GLSL_SetUniformVec4(shaderProgram_t *program, int uniformNum, const vec4_t v)
  {
  	GLint *uniforms = program->uniforms;
@@ -384,7 +395,7 @@ index 27271f0..15708d4 100644
  
  	if (uniforms[uniformNum] == -1)
  		return;
-@@ -853,7 +929,10 @@ void GLSL_SetUniformVec4(shaderProgram_t *program, int uniformNum, const vec4_t
+@@ -853,7 +931,10 @@ void GLSL_SetUniformVec4(shaderProgram_t *program, int uniformNum, const vec4_t
  void GLSL_SetUniformFloat5(shaderProgram_t *program, int uniformNum, const vec5_t v)
  {
  	GLint *uniforms = program->uniforms;
@@ -396,7 +407,7 @@ index 27271f0..15708d4 100644
  
  	if (uniforms[uniformNum] == -1)
  		return;
-@@ -877,7 +956,10 @@ void GLSL_SetUniformFloat5(shaderProgram_t *program, int uniformNum, const vec5_
+@@ -877,7 +958,10 @@ void GLSL_SetUniformFloat5(shaderProgram_t *program, int uniformNum, const vec5_
  void GLSL_SetUniformMat4(shaderProgram_t *program, int uniformNum, const mat4_t matrix)
  {
  	GLint *uniforms = program->uniforms;
@@ -408,7 +419,7 @@ index 27271f0..15708d4 100644
  
  	if (uniforms[uniformNum] == -1)
  		return;
-@@ -901,7 +983,10 @@ void GLSL_SetUniformMat4(shaderProgram_t *program, int uniformNum, const mat4_t
+@@ -901,7 +985,10 @@ void GLSL_SetUniformMat4(shaderProgram_t *program, int uniformNum, const mat4_t
  void GLSL_SetUniformMat4BoneMatrix(shaderProgram_t *program, int uniformNum, /*const*/ mat4_t *matrix, int numMatricies)
  {
  	GLint *uniforms = program->uniforms;
@@ -420,7 +431,7 @@ index 27271f0..15708d4 100644
  
  	if (uniforms[uniformNum] == -1) {
  		return;
-@@ -932,6 +1017,14 @@ void GLSL_SetUniformMat4BoneMatrix(shaderProgram_t *program, int uniformNum, /*c
+@@ -932,6 +1019,14 @@ void GLSL_SetUniformMat4BoneMatrix(shaderProgram_t *program, int uniformNum, /*c
  
  void GLSL_DeleteGPUShader(shaderProgram_t *program)
  {
@@ -435,7 +446,7 @@ index 27271f0..15708d4 100644
  	if(program->program)
  	{
  		if (program->vertexShader)
-@@ -1599,9 +1692,13 @@ void GLSL_ShutdownGPUShaders(void)
+@@ -1599,9 +1694,13 @@ void GLSL_ShutdownGPUShaders(void)
  
  void GLSL_BindProgram(shaderProgram_t * program)
  {
