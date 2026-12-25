@@ -82,6 +82,10 @@ WebAssembly. Its packets go in the messages of a WebSocket instead of over UDP, 
 browsers don't have. The server has the map, moves everyone and decides what hits; the
 browser sends which keys are down and where the mouse points, and draws what comes back.
 
+**Starting it** is the slow part, above all on a phone. By itself, the engine has the browser
+compile its 115 graphics programs twice before the first match. Here each is compiled when it's
+first drawn with, which comes to about 15.
+
 **Scores can't be made up.** The frags are the server's own count, of a match that lasts
 three minutes by its own clock, and nothing the browser sends is a score. The server takes
 only what playing needs. Someone who only looks on has no score, though the engine shows them

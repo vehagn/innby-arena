@@ -216,6 +216,242 @@ index 294e4c0..69a9684 100644
  	if(msec < 0)
  		msec = 0;
  
+diff --git a/code/renderergl2/tr_glsl.c b/code/renderergl2/tr_glsl.c
+index 27271f0..15708d4 100644
+--- a/code/renderergl2/tr_glsl.c
++++ b/code/renderergl2/tr_glsl.c
+@@ -540,6 +540,21 @@ static void GLSL_ShowProgramUniforms(GLuint program)
+ 	}
+ }
+ 
++/*
++Innby: there are 115 of these programs, for all that a game on this engine might draw. Nothing
++else in the page moves while a browser compiles them, which takes a phone long, and it's done
++again for every map. A match draws with a few of them, so each is compiled when it's first
++drawn with.
++*/
++#ifdef __EMSCRIPTEN__
++static qboolean GLSL_Waits(const shaderProgram_t *program)
++{
++	return program->vpCode != NULL;
++}
++#else
++#define GLSL_Waits(program) qfalse
++#endif
++
+ static int GLSL_InitGPUShader2(shaderProgram_t * program, const char *name, int attribs, const char *vpCode, const char *fpCode)
+ {
+ 	ri.Printf(PRINT_DEVELOPER, "------- GPU shader -------\n");
+@@ -668,6 +683,14 @@ static int GLSL_InitGPUShader(shaderProgram_t * program, const char *name,
+ 		}
+ 	}
+ 
++#ifdef __EMSCRIPTEN__
++	Q_strncpyz(program->name, name, sizeof(program->name));
++	program->attribs = attribs;
++	program->vpCode = strdup(vpCode);
++	program->fpCode = fragmentShader ? strdup(fpCode) : NULL;
++	return program->vpCode && (program->fpCode || !fragmentShader);
++#endif
++
+ 	result = GLSL_InitGPUShader2(program, name, attribs, vpCode, fragmentShader ? fpCode : NULL);
+ 
+ 	return result;
+@@ -679,6 +702,9 @@ void GLSL_InitUniforms(shaderProgram_t *program)
+ 
+ 	GLint *uniforms = program->uniforms;
+ 
++	if (GLSL_Waits(program))
++		return;
++
+ 	size = 0;
+ 	for (i = 0; i < UNIFORM_COUNT; i++)
+ 	{
+@@ -725,15 +751,53 @@ void GLSL_InitUniforms(shaderProgram_t *program)
+ 
+ void GLSL_FinishGPUShader(shaderProgram_t *program)
+ {
++	if (GLSL_Waits(program))
++		return;
++
+ 	GLSL_ShowProgramUniforms(program->program);
+ 	GL_CheckErrors();
+ }
+ 
++// Compiles a program that waits to be, with the numbers it has been given.
++static void GLSL_Ready(shaderProgram_t *program)
++{
++#ifdef __EMSCRIPTEN__
++	char *vpCode = program->vpCode;
++	char *fpCode = program->fpCode;
++	char name[MAX_QPATH];
++	int i;
++
++	if (!GLSL_Waits(program))
++		return;
++
++	program->vpCode = program->fpCode = NULL;
++	Q_strncpyz(name, program->name, sizeof(name));
++	if (!GLSL_InitGPUShader2(program, name, program->attribs, vpCode, fpCode))
++		ri.Error(ERR_FATAL, "Could not load %s shader!", name);
++	free(vpCode);
++	free(fpCode);
++
++	GLSL_InitUniforms(program);
++	for (i = 0; i < UNIFORM_COUNT; i++)
++	{
++		if (uniformsInfo[i].type == GLSL_INT)
++			GLSL_SetUniformInt(program, i, program->ints[i]);
++	}
++	GLSL_FinishGPUShader(program);
++#endif
++}
++
+ void GLSL_SetUniformInt(shaderProgram_t *program, int uniformNum, GLint value)
+ {
+ 	GLint *uniforms = program->uniforms;
+ 	GLint *compare = (GLint *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
+ 
++	if (GLSL_Waits(program))
++	{
++		program->ints[uniformNum] = value;
++		return;
++	}
++
+ 	if (uniforms[uniformNum] == -1)
+ 		return;
+ 
+@@ -756,7 +820,10 @@ void GLSL_SetUniformInt(shaderProgram_t *program, int uniformNum, GLint value)
+ void GLSL_SetUniformFloat(shaderProgram_t *program, int uniformNum, GLfloat value)
+ {
+ 	GLint *uniforms = program->uniforms;
+-	GLfloat *compare = (GLfloat *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
++	GLfloat *compare;
++
++	GLSL_Ready(program);
++	compare = (GLfloat *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
+ 
+ 	if (uniforms[uniformNum] == -1)
+ 		return;
+@@ -780,7 +847,10 @@ void GLSL_SetUniformFloat(shaderProgram_t *program, int uniformNum, GLfloat valu
+ void GLSL_SetUniformVec2(shaderProgram_t *program, int uniformNum, const vec2_t v)
+ {
+ 	GLint *uniforms = program->uniforms;
+-	vec_t *compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
++	vec_t *compare;
++
++	GLSL_Ready(program);
++	compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
+ 
+ 	if (uniforms[uniformNum] == -1)
+ 		return;
+@@ -805,7 +875,10 @@ void GLSL_SetUniformVec2(shaderProgram_t *program, int uniformNum, const vec2_t
+ void GLSL_SetUniformVec3(shaderProgram_t *program, int uniformNum, const vec3_t v)
+ {
+ 	GLint *uniforms = program->uniforms;
+-	vec_t *compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
++	vec_t *compare;
++
++	GLSL_Ready(program);
++	compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
+ 
+ 	if (uniforms[uniformNum] == -1)
+ 		return;
+@@ -829,7 +902,10 @@ void GLSL_SetUniformVec3(shaderProgram_t *program, int uniformNum, const vec3_t
+ void GLSL_SetUniformVec4(shaderProgram_t *program, int uniformNum, const vec4_t v)
+ {
+ 	GLint *uniforms = program->uniforms;
+-	vec_t *compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
++	vec_t *compare;
++
++	GLSL_Ready(program);
++	compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
+ 
+ 	if (uniforms[uniformNum] == -1)
+ 		return;
+@@ -853,7 +929,10 @@ void GLSL_SetUniformVec4(shaderProgram_t *program, int uniformNum, const vec4_t
+ void GLSL_SetUniformFloat5(shaderProgram_t *program, int uniformNum, const vec5_t v)
+ {
+ 	GLint *uniforms = program->uniforms;
+-	vec_t *compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
++	vec_t *compare;
++
++	GLSL_Ready(program);
++	compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
+ 
+ 	if (uniforms[uniformNum] == -1)
+ 		return;
+@@ -877,7 +956,10 @@ void GLSL_SetUniformFloat5(shaderProgram_t *program, int uniformNum, const vec5_
+ void GLSL_SetUniformMat4(shaderProgram_t *program, int uniformNum, const mat4_t matrix)
+ {
+ 	GLint *uniforms = program->uniforms;
+-	vec_t *compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
++	vec_t *compare;
++
++	GLSL_Ready(program);
++	compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
+ 
+ 	if (uniforms[uniformNum] == -1)
+ 		return;
+@@ -901,7 +983,10 @@ void GLSL_SetUniformMat4(shaderProgram_t *program, int uniformNum, const mat4_t
+ void GLSL_SetUniformMat4BoneMatrix(shaderProgram_t *program, int uniformNum, /*const*/ mat4_t *matrix, int numMatricies)
+ {
+ 	GLint *uniforms = program->uniforms;
+-	vec_t *compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
++	vec_t *compare;
++
++	GLSL_Ready(program);
++	compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
+ 
+ 	if (uniforms[uniformNum] == -1) {
+ 		return;
+@@ -932,6 +1017,14 @@ void GLSL_SetUniformMat4BoneMatrix(shaderProgram_t *program, int uniformNum, /*c
+ 
+ void GLSL_DeleteGPUShader(shaderProgram_t *program)
+ {
++	if (GLSL_Waits(program))
++	{
++		free(program->vpCode);
++		free(program->fpCode);
++		Com_Memset(program, 0, sizeof(*program));
++		return;
++	}
++
+ 	if(program->program)
+ 	{
+ 		if (program->vertexShader)
+@@ -1599,9 +1692,13 @@ void GLSL_ShutdownGPUShaders(void)
+ 
+ void GLSL_BindProgram(shaderProgram_t * program)
+ {
+-	GLuint programObject = program ? program->program : 0;
++	GLuint programObject;
+ 	char *name = program ? program->name : "NULL";
+ 
++	if (program)
++		GLSL_Ready(program);
++	programObject = program ? program->program : 0;
++
+ 	if(r_logFile->integer)
+ 	{
+ 		// don't just call LogComment, or we will get a call to va() every frame!
+diff --git a/code/renderergl2/tr_local.h b/code/renderergl2/tr_local.h
+index d634903..cac2377 100644
+--- a/code/renderergl2/tr_local.h
++++ b/code/renderergl2/tr_local.h
+@@ -728,6 +728,12 @@ typedef struct shaderProgram_s
+ 	GLint uniforms[UNIFORM_COUNT];
+ 	short uniformBufferOffsets[UNIFORM_COUNT]; // max 32767/64=511 uniforms
+ 	char  *uniformBuffer;
++
++	// Innby: what it's to be compiled from when it's first drawn with (tr_glsl.c), and the
++	// whole numbers it was given before that.
++	char *vpCode;
++	char *fpCode;
++	GLint ints[UNIFORM_COUNT];
+ } shaderProgram_t;
+ 
+ // trRefdef_t holds everything that comes in refdef_t,
 diff --git a/code/server/sv_client.c b/code/server/sv_client.c
 index 85e5d03..090cf3a 100644
 --- a/code/server/sv_client.c
