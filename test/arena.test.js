@@ -2,19 +2,28 @@
 // in which match. With the engine there too, as `just build` makes it, a real one.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { MAPS } from "../page/maps.js";
 import { arena, built, plain, play } from "../server/arena.js";
 
 const read = (file) => readFile(new URL(`../${file}`, import.meta.url), "utf8");
 
-test("the match's map and bots are among the files packed", async () => {
+test("the maps there are to choose from are the ones packed, each with its picture", async () => {
+  const [packed, pictures] = [await readdir(new URL("../build/maps", import.meta.url)), await readdir(new URL("../page/maps", import.meta.url))];
+  assert.deepEqual(packed.sort(), MAPS.map(({ id }) => `${id}.txt`).sort());
+  assert.deepEqual(pictures.sort(), MAPS.map(({ id }) => `${id}.jpg`).sort());
+  for (const { id } of MAPS) {
+    const files = (await read(`build/maps/${id}.txt`)).toLowerCase().split("\n");
+    // The .aas is the map as the bots know it: without it, they stand still.
+    for (const kind of ["bsp", "aas"]) assert.ok(files.includes(`maps/${id}.${kind}`), `${id}.${kind}`);
+  }
+});
+
+test("the match's bots are among the files packed", async () => {
   const match = await read("build/match.cfg");
   const files = (await read("build/files.txt")).toLowerCase().split("\n");
-  const [, map] = match.match(/^map (\S+)$/m);
-  // The .aas is the map as the bots know it: without it, they stand still.
-  for (const kind of ["bsp", "aas"]) assert.ok(files.includes(`maps/${map}.${kind}`), kind);
   const bots = [...match.matchAll(/^addbot (\S+)/gm)].map(([, bot]) => bot);
   assert.equal(bots.length, 3);
   // The player's own is Sarge, the engine's choice for whoever makes none.
@@ -43,8 +52,9 @@ test("guests are told that others see their name in every language Innby may giv
 /** An arena of matches that do as they're told, and what lets someone into it. */
 function matches(most) {
   const threads = [];
-  const play = arena(() => {
+  const play = arena((map) => {
     const thread = Object.assign(new EventEmitter(), {
+      map,
       heard: [],
       postMessage: (said) => thread.heard.push(said),
       terminate: () => { thread.stopped = true; },
@@ -52,14 +62,14 @@ function matches(most) {
     threads.push(thread);
     return thread;
   }, most);
-  const join = (event, name, together = true) => {
+  const join = (event, name, together = true, map = undefined) => {
     const connection = Object.assign(new EventEmitter(), {
       waiting: 0,
       got: [],
       send: (data) => connection.got.push(typeof data === "string" ? JSON.parse(data) : data),
       close: () => connection.emit("close"),
     });
-    const result = play(connection, { event, name, asks: { together } });
+    const result = play(connection, { event, name, asks: { together, map } });
     // A test looks at those it means to.
     result.catch(() => {});
     return { connection, result };
@@ -86,6 +96,18 @@ test("those who play together share a match with their own event's, and nobody e
   assert.equal(threads.length, 4);
 });
 
+test("whoever starts a match chooses its map, and those who join it are told which", () => {
+  const { threads, join } = matches();
+  join("party", "Kari N.", true, "czest1dm");
+  const { connection } = join("party", "Ola N.", true, "slimefac");
+  threads[0].emit("message", { seat: 2, ready: true });
+  assert.equal(connection.got[0].map, "czest1dm");
+  join("party", "Per P.", false, "slimefac");
+  // One there isn't is the first there is, whatever it's called.
+  for (const map of [undefined, "../server", 7, "q3dm17"]) join("party", "Per P.", false, map);
+  assert.deepEqual(threads.map((thread) => thread.map), ["czest1dm", "slimefac", ...Array(4).fill("aggressor")]);
+});
+
 test("everyone in a match has a name of their own, in letters the game has", async () => {
   const { threads, join } = matches();
   const names = ["En gjest", "En gjest", "En gjest", "Åse Bjørnstad", "王**", undefined];
@@ -110,7 +132,7 @@ test("a player's packets go to their match from their seat, and only theirs come
   assert.deepEqual(threads[0].heard.at(-1), { seat: 2, packet });
   threads[0].emit("message", { seat: 1, ready: true });
   threads[0].emit("message", { seat: 1, packet });
-  assert.deepEqual(first.got, [{ ready: true, name: "Guest 1" }, packet]);
+  assert.deepEqual(first.got, [{ ready: true, name: "Guest 1", map: "aggressor" }, packet]);
   assert.deepEqual(second.got, []);
   // Someone whose connection can't keep up misses packets, and one who floods it is cut off.
   first.waiting = 1e6;
@@ -176,7 +198,7 @@ test("only so many matches are played at once, and one that breaks ends its roun
   assert.deepEqual(await other.result, { together: [{ name: "Guest 1", frags: 2, you: true }] });
 });
 
-test("a real match is up, with its map and bots", { skip: !built && "Arena isn't built" }, async () => {
+for (const { id: map } of MAPS) test(`a real match is up on ${map}, with its bots`, { skip: !built && "Arena isn't built" }, async () => {
   const connection = Object.assign(new EventEmitter(), { waiting: 0 });
   // Asked as any browser of Quake's servers would, until it answers: it may still be
   // loading its map.
@@ -188,10 +210,11 @@ test("a real match is up, with its map and bots", { skip: !built && "Arena isn't
       else resolve(Buffer.from(data).toString("latin1"));
     };
   });
-  const result = play(connection, { event: null, name: null, asks: {} });
+  const result = play(connection, { event: null, name: null, asks: { map } });
   const status = await Promise.race([answer, result]);
   clearInterval(asking);
-  assert.match(status, /statusResponse[^]*\\mapname\\aggressor\\/);
+  assert.match(status, /statusResponse/);
+  assert.ok(status.includes(`\\mapname\\${map}\\`), status);
   for (const bot of ["Penguin", "Skelebot", "Tony"]) assert.ok(status.includes(bot), bot);
   connection.emit("close");
   assert.equal(await result, undefined);

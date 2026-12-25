@@ -1,7 +1,9 @@
-# What pack.py takes out of OpenArena's data: what the engine opens to play match.cfg to
-# its end, less what a round can't come to (gibs, and items and weapons the map hasn't).
+# What pack.py takes out of OpenArena's data for every match, whatever the map: what the
+# engine opens to play match.cfg to its end, less what a round can't come to (gibs, and items
+# and weapons that no map has). What one map alone opens is in maps/, in a file named after it,
+# and what two of them do is here.
 # For another map or other bots, play it with all of the data and `+set fs_debug 1`, and
-# list what the engine says it found.
+# list what the engine says it found and isn't here. README.md has the rest a map takes.
 botfiles/bots/default_c.c
 botfiles/bots/penguin_c.c
 botfiles/bots/penguin_i.c
@@ -73,6 +75,7 @@ gfx/fx/detail/d_met.tga
 gfx/fx/detail/d_met2.tga
 gfx/fx/detail/d_rock.tga
 gfx/fx/detail/d_sand.tga
+gfx/fx/detail/d_stone.tga
 gfx/fx/detail/d_wood.tga
 gfx/fx/flares/blur.tga
 gfx/fx/flares/wide.tga
@@ -85,13 +88,17 @@ gfx/misc/hastesmoke.tga
 gfx/misc/smokepuff3.tga
 gfx/misc/smokepuffragepro.tga
 gfx/misc/tracer2.jpg
+icons/icona_lightning.tga
 icons/icona_machinegun.tga
 icons/icona_plasma.tga
+icons/icona_railgun.tga
 icons/icona_rocket.tga
 icons/icona_shotgun.tga
 icons/iconh_green.tga
 icons/iconh_mega.tga
+icons/iconh_red.tga
 icons/iconh_yellow.tga
+icons/iconr_red.tga
 icons/iconr_shard.tga
 icons/iconr_yellow.tga
 icons/iconw_bfg.tga
@@ -109,10 +116,8 @@ icons/iconw_railgun.tga
 icons/iconw_rocket.tga
 icons/iconw_shotgun.tga
 icons/noammo.tga
+icons/quad.tga
 icons/skull_red.tga
-levelshots/aggressor.tga
-maps/aggressor.aas
-maps/aggressor.bsp
 menu/art/font1_prop.tga
 menu/art/font1_prop_glo.tga
 menu/art/font2_prop.tga
@@ -198,7 +203,9 @@ models/powerups/ammo/rocketam.md3
 models/powerups/ammo/shotammo2.tga
 models/powerups/ammo/shotgunam.md3
 models/powerups/ammo_player.md3
+models/powerups/armor/armor_red.md3
 models/powerups/armor/armor_yel.md3
+models/powerups/armor/redarmor.tga
 models/powerups/armor/shard.md3
 models/powerups/armor/shard_env.jpg
 models/powerups/armor/yellowarmor.tga
@@ -207,6 +214,10 @@ models/powerups/dblrstrip.tga
 models/powerups/doubler_player.md3
 models/powerups/gdstrip.tga
 models/powerups/guard_player.md3
+models/powerups/health/large_cross.md3
+models/powerups/health/large_sphere.md3
+models/powerups/health/large_sphere_1.md3
+models/powerups/health/large_sphere_2.md3
 models/powerups/health/medium_cross.md3
 models/powerups/health/medium_sphere.md3
 models/powerups/health/medium_sphere_1.md3
@@ -219,6 +230,8 @@ models/powerups/health/small_cross.md3
 models/powerups/health/small_sphere.md3
 models/powerups/health/small_sphere_1.md3
 models/powerups/health/small_sphere_2.md3
+models/powerups/instant/quad.md3
+models/powerups/instant/quad_ring.md3
 models/powerups/instant/quadlite.tga
 models/powerups/instant/quadlite2.tga
 models/powerups/kamikazi.md3
@@ -469,6 +482,7 @@ sound/items/invisibility.wav
 sound/items/l_health.wav
 sound/items/m_health.wav
 sound/items/n_health.wav
+sound/items/poweruprespawn.wav
 sound/items/protect.wav
 sound/items/protect3.wav
 sound/items/quaddamage.wav
@@ -530,6 +544,8 @@ sound/player/gibimp1.wav
 sound/player/gibimp2.wav
 sound/player/gibimp3.wav
 sound/player/gibsplt1.wav
+sound/player/gurp1.wav
+sound/player/gurp2.wav
 sound/player/land1.wav
 sound/player/penguin/death1.wav
 sound/player/penguin/death2.wav
@@ -617,10 +633,10 @@ sound/weapons/rocket/rocklf1a.wav
 sound/weapons/rocket/rocklx1a.wav
 sound/weapons/shotgun/sshotf1b.wav
 sound/weapons/weapon_hover.wav
+sound/world/electro.wav
 sound/world/jumppad.wav
 sound/world/telein.wav
 sound/world/teleout.wav
-sound/world/wind1.wav
 sprees.dat
 sprites/balloon4.tga
 sprites/bubble.tga
@@ -643,11 +659,6 @@ sprites/multwake6.tga
 sprites/multwake7.tga
 sprites/multwake8.tga
 sprites/plasmaa.tga
-textures/base_light/ceil1_22a.blend.tga
-textures/base_light/ceil1_22a.tga
-textures/base_trim/tinfx.jpg
-textures/e7/e7beam01.jpg
-textures/e7/e7beam02.jpg
 textures/e7/e7bmtrim.jpg
 textures/e7/e7bmtrim2.jpg
 textures/e7/e7brickfloor01.jpg
@@ -656,8 +667,7 @@ textures/e7/e7brnmetal.jpg
 textures/e7/e7panelwood.jpg
 textures/e7/e7panelwood2.jpg
 textures/e7/e7sbrickfloor.jpg
-textures/e7/e7sbrickfloor_ow.jpg
-textures/e7/e7trim01.jpg
+textures/e7/e7swindow.jpg
 textures/e7/e7walldesign01.jpg
 textures/e7/e7walldesign01b.jpg
 textures/effects/envmapblue2.jpg
@@ -665,6 +675,8 @@ textures/effects/envmapdimb.jpg
 textures/effects/envmapligh.jpg
 textures/effects/envmapred.jpg
 textures/effects/envmapyel.jpg
+textures/effects/largehelth.tga
+textures/effects/largehelth_spec.jpg
 textures/effects/mediumhelth.jpg
 textures/effects/mediumhelth_spec.jpg
 textures/effects/megahelth.tga
@@ -673,20 +685,14 @@ textures/effects/smallhelth.jpg
 textures/effects/smallhelth_spec.jpg
 textures/effects/tinfx2.tga
 textures/effects/tinfx3.jpg
-textures/evil4_walls/drk_brnbrick.jpg
 textures/evil6_floors/e6c_floor.jpg
-textures/evil6_floors/e6c_floordented.jpg
 textures/evil6_floors/e6l_stepedge.jpg
-textures/evil8_lights/e8_rlight.blend.jpg
-textures/evil8_lights/e8_rlight.jpg
 textures/flares/flarey.tga
 textures/flares/lava.tga
 textures/flares/newflare.tga
-textures/flares/portalflare.tga
 textures/flares/twilightflare.tga
 textures/flares/wide.tga
-textures/liquids/pool3d_3e.jpg
-textures/liquids/pool3d_5e.jpg
+textures/gothic_floor/largerblock3b3dim.tga
 textures/oa/fiar.jpg
 textures/oa/fiar2.jpg
 textures/oa/grenfiar.jpg
@@ -705,10 +711,12 @@ textures/oafx/lbeam5.tga
 textures/oafx/lbeam6.tga
 textures/oafx/lbeam7.tga
 textures/oafx/lbeam8.tga
+textures/oafx/orangechrm.jpg
 textures/oafx/quadmultshell.jpg
+textures/oafx/quadshell.tga
 textures/oafx/regenshell.jpg
 textures/oafx/suitshell.jpg
-textures/savdm6ish/sfloor1_2.jpg
 textures/sfx/detail.jpg
 textures/sfx/logo256.tga
+textures/sfx/specular.jpg
 textures/skies/dimclouds.jpg

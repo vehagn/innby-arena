@@ -1,9 +1,11 @@
-// Arena's page: downloads the engine and its data when asked to, joins a match with it, and
-// covers the picture whenever it isn't being played: before a match, when the player has let
-// go of the mouse, and after. The match is on the server (server/arena.js), which
-// counts the frags; the engine here draws it, and says what the player does.
-// build/engine.patch gives this page the few calls it needs. See README.md.
+// Arena's page: downloads the engine and its data when asked to, joins a match with it, on
+// the map the player chose or the one that match is on already, and covers the picture
+// whenever it isn't being played: before a match, when the player has let go of the mouse,
+// and after. The match is on the server (server/arena.js), which counts the frags; the
+// engine here draws it, and says what the player does. build/engine.patch gives this page
+// the few calls it needs. See README.md.
 import { connect, guest, scores, showScores, wayBack } from "./client.js";
+import { MAPS } from "./maps.js";
 
 const $ = (id) => document.getElementById(id);
 const [stage, canvas, cover, start, together] = ["stage", "canvas", "cover", "start", "together"].map($);
@@ -12,14 +14,16 @@ const who = guest();
 wayBack($("back"));
 
 // Where the page is: "idle" until asked to load, "loading", "ready" for a match, "asking"
-// for one, "joining" it, "playing", or "away" from it while it goes on, since it isn't this
-// page's to pause.
+// for one and getting its map, "joining" it, "playing", or "away" from it while it goes on,
+// since it isn't this page's to pause.
 let state = "idle";
 let files = null;
 let engine = null;
 let match = null;
 // Whether the player asked to play with others at the event, or alone, for a score.
 let others = false;
+// The maps downloaded so far, by id: each only once it's to be played on.
+const maps = new Map();
 // What came from the server for the engine, which takes it a frame at a time.
 const received = [];
 
@@ -43,6 +47,17 @@ const names = $("names");
 names.lang = Object.hasOwn(NAMES, who.lang) ? who.lang : "en";
 names.textContent = NAMES[names.lang];
 
+$("maps").append(...MAPS.map(({ id, name, size }, i) => {
+  const [label, input, picture, title, about] = ["label", "input", "img", "strong", "span"].map((tag) => document.createElement(tag));
+  Object.assign(input, { type: "radio", name: "map", value: id, checked: i === 0 });
+  Object.assign(picture, { src: `maps/${id}.jpg`, alt: "", width: 480, height: 270 });
+  title.textContent = name;
+  about.textContent = size;
+  label.append(input, picture, title, about);
+  return label;
+}));
+const chosen = () => document.querySelector("input[name=map]:checked").value;
+
 // The engine asks for the mouse too, on whichever click comes first, and lets go of it while
 // it loads. Only this page does either, so that having it always means a match.
 const lockMouse = canvas.requestPointerLock?.bind(canvas);
@@ -59,6 +74,7 @@ function show(next, message, button) {
   $("standings").replaceChildren();
   $("settings").hidden = !["ready", "away"].includes(next);
   $("progress").hidden = next !== "loading";
+  $("maps").disabled = !["idle", "ready"].includes(next);
   cover.hidden = next === "playing";
 }
 
@@ -79,19 +95,32 @@ async function download(url, progress = () => {}) {
   return new Uint8Array(await new Blob(parts).arrayBuffer());
 }
 
+const progress = (part) => { $("progress").value = part; };
+
+/** Downloads a map, unless it's here already. */
+async function fetchMap(id, progress) {
+  if (!maps.has(id)) maps.set(id, await download(`dist/maps/${id}.pk3`, progress));
+}
+
 async function load() {
   show("loading", "Downloading…");
   const [{ default: ioquake3 }, wasm, data] = await Promise.all([
     import("./dist/ioquake3.js"),
     download("dist/ioquake3.wasm"),
-    download("dist/arena.pk3", (part) => { $("progress").value = part; }),
+    download("dist/arena.pk3", progress),
+    fetchMap(chosen()),
   ]);
   files = { ioquake3, wasm, data };
   show("ready", "Ready?", "Play alone");
 }
 
+/** Puts a map among the engine's files, which it looks through again for every match. */
+function give(FS, id) {
+  FS.writeFile(`/baseoa/${id}.pk3`, maps.get(id), { canOwn: true });
+}
+
 /** Starts the engine, which joins the match as soon as it's up. */
-async function startEngine() {
+async function startEngine(map) {
   const { ioquake3, wasm, data } = files;
   files = null;
   // As sharp as the screen, but no more than the machine needs to draw at a good pace.
@@ -124,6 +153,7 @@ async function startEngine() {
     preRun: [({ FS }) => {
       FS.mkdirTree("/baseoa");
       FS.writeFile("/baseoa/arena.pk3", data);
+      give(FS, map);
     }],
   });
   // It wasn't there to hear that the mouse was locked.
@@ -134,28 +164,42 @@ async function startEngine() {
 function join() {
   show("asking", "Joining the match…");
   received.length = 0;
-  const socket = connect(who, (said) => {
+  const socket = connect(who, async (said) => {
     if (match !== socket) return;
     if (!said.ready) {
       end(said);
       return;
     }
-    show("joining", others ? `Joining the match… You're ${said.name}` : "Joining the match…");
-    if (engine) {
-      engine._Innby_Rest(0);
-      engine._Innby_Join();
-    } else {
-      startEngine().catch((error) => {
-        console.error(error);
-        end({ error: "failed" });
-        socket.close();
-        show("idle", "The game couldn't be started.", "Try again");
-      });
+    const { name } = MAPS.find(({ id }) => id === said.map);
+    show("asking", `Joining the match on ${name}…${others ? ` You're ${said.name}` : ""}`);
+    try {
+      // The one who started a match together chose its map, which needn't be this player's.
+      if (!maps.has(said.map)) {
+        $("progress").hidden = false;
+        await fetchMap(said.map, progress);
+        if (match !== socket) return;
+        $("progress").hidden = true;
+      }
+      if (engine) {
+        give(engine.FS, said.map);
+        engine._Innby_Rest(0);
+        engine._Innby_Join();
+      } else {
+        await startEngine(said.map);
+      }
+      // Not before: until then the engine is still in the match before.
+      if (match === socket) state = "joining";
+    } catch (error) {
+      console.error(error);
+      if (match !== socket) return;
+      end({ error: "failed" });
+      socket.close();
+      if (!engine && !files) show("idle", "The game couldn't be started.", "Try again");
     }
   }, {
     // The match is at the first seat, and the only one this side knows of.
     packet: (packet) => received.push([0, packet]),
-    asks: { together: others },
+    asks: { together: others, map: chosen() },
   });
   match = socket;
 }

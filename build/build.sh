@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the game into dist/, which isn't committed: the engine (ioquake3, to WebAssembly)
-# as the browser runs it and as the server does, the game's code (OpenArena's) and one map's
-# worth of OpenArena's data, each from a pinned source. `just build` runs it; README.md says
-# what's what, and under which licence.
+# as the browser runs it and as the server does, the game's code (OpenArena's) and what
+# a few of its maps need of OpenArena's data, each from a pinned source. `just build` runs it;
+# README.md says what's what, and under which licence.
 #
 # It needs git, curl, unzip, cmake, make, a C compiler, python3 and dpkg-deb, and about 3 GB in
 # the folder given, or else work/, for what it downloads and builds, which later runs reuse.
@@ -83,7 +83,7 @@ data=$work/data/usr/share/games/openarena/baseoa
 
 rm -rf "$dist"
 mkdir -p "$dist/server"
-python3 -I "$here/pack.py" "$data" "$code" "$dist/arena.pk3" "$dist/server/server.pk3"
+python3 -I "$here/pack.py" "$data" "$code" "$dist"
 cp "$work/engine-build/Release/ioquake3.js" "$work/engine-build/Release/ioquake3.wasm" "$dist/"
 cp "$work/engine-build/Release/ioq3ded.js" "$work/engine-build/Release/ioq3ded.wasm" "$dist/server/"
 # What the GPL asks of whoever passes the game on: its text, who made it, and the source of
@@ -95,8 +95,8 @@ rm -rf "$source"
 mkdir -p "$source/arena"
 git -C "$work/engine" archive --prefix=engine/ "$ENGINE_COMMIT" | tar --extract --directory="$source"
 git -C "$work/code" archive --prefix=code/ "$CODE_COMMIT" | tar --extract --directory="$source"
-cp "$root/README.md" "$here"/* "$source/arena/"
+cp --recursive "$root/README.md" "$here"/* "$source/arena/"
 tar --create --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
   --directory="$source" arena engine code | gzip -n -9 > "$dist/source.tar.gz"
-chmod a+r,a-x "$dist"/*.* "$dist"/server/*
-ls -l "$dist" "$dist/server"
+find "$dist" -type f -exec chmod a+r,a-x {} +
+ls -l "$dist" "$dist/maps" "$dist/server" "$dist/server/maps"

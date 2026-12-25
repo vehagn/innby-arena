@@ -39,6 +39,7 @@ const TYPES = {
   ".css": "text/css; charset=utf-8",
   ".wasm": "application/wasm",
   ".pk3": "application/octet-stream",
+  ".jpg": "image/jpeg",
   // What the GPL asks to go with the game.
   ".txt": "text/plain; charset=utf-8",
   ".gz": "application/gzip",
