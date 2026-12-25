@@ -6,6 +6,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: {{ include "innby-arena.fullname" $ }}
+  namespace: {{ $.Release.Namespace | quote }}
   labels:
     {{- include "innby-arena.labels" $ | nindent 4 }}
 spec:
@@ -43,6 +44,7 @@ apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
   name: {{ include "innby-arena.fullname" $ }}
+  namespace: {{ $.Release.Namespace | quote }}
   labels:
     {{- include "innby-arena.labels" $ | nindent 4 }}
 spec:
