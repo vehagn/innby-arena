@@ -1,0 +1,3 @@
+textures/acc_dm5/stntiles_moss2.jpg
+textures/gothic_ceiling/woodceiling1a.jpg
+textures/gothic_wall/streetbricks14.jpg

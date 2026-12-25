@@ -65,9 +65,10 @@ chart gives it 1 GB, which is for eight.
 
 | Folder | |
 |---|---|
-| `build/` | `build.sh` fetches the engine, the game's code, OpenArena's data and Emscripten, each pinned, and builds `dist/` |
+| `build/` | `build.sh` fetches the engine, the game's code, OpenArena's data, Emscripten and what compiles maps, each pinned, and builds `dist/` |
 | `build/engine.patch` | What's changed in the engine: its server is built for Node.js, its packets go through JavaScript, and the page and the server get the few calls they need |
 | `build/files.txt`, `maps/`, `pack.py` | Which of OpenArena's files every match needs, and which each map does, and what packs them, for the browser and for the server |
+| `build/banquet/` | The Banquet, a map of our own: `banquet.py` builds it of `brushes.py`'s blocks, `paint.py` paints its textures, and `banquet.shader` says how they shine and move |
 | `build/match.cfg` | The round, on the server: its bots and length |
 | `build/default.cfg`, `player.cfg` | The keys, and what else is the guest's own |
 | `server/` | `serve.js` serves it all, `rounds.js` says who may play, `arena.js` and `match.js` run the matches, each in a thread of its own, and `innby.js` is all that asks anything of Innby |
@@ -109,11 +110,12 @@ Players see each other's names as Innby's guest list shows them, whatever their 
 and can't write to each other. The game has only plain letters, so Åse is Ase in it and 王明
 is Guest and a number, but the list at the end has every name as it is.
 
-**There are five maps**, small ones for the few and large ones for a full match. Someone who
-plays alone chooses theirs, and so does whoever starts a match together: the others join them
-there. All the scores are in one table, whichever map they're from, since everyone has the same
-choice. The browser downloads 28 MB the first time, and then 1 to 5 MB for each map, once
-it's to be played on.
+**There are six maps**, small ones for the few and large ones for a full match. Five are
+OpenArena's, and the Banquet was made for Innby: a party with a dance floor, a cake to climb, a
+cellar and a garden. Someone who plays alone chooses theirs, and so does whoever starts a match
+together: the others join them there. All the scores are in one table, whichever map they're
+from, since everyone has the same choice. The browser downloads 28 MB the first time, and then
+1 to 5 MB for each map, once it's to be played on.
 
 | Map | | Places to start from | Download | Frags in all, by four bots and by eight |
 |---|---|---|---|---|
@@ -122,6 +124,7 @@ it's to be played on.
 | Slime Facility (`slimefac`) | Medium | 16 | 2.4 MB | 11, 42 |
 | Strange House (`oa_shouse`) | Large | 20 | 2.0 MB | 6, 44 |
 | Monastery at Night (`czest1dm`) | Large | 30 | 4.6 MB | 8, 30 |
+| The Banquet (`banquet`) | Large | 18 | 2.1 MB | 10, 26 |
 
 **Guests are told before they join.** Innby's privacy notice leaves it to a game's own page to
 say that others see who's playing, so this one does, beside the button and in each of Innby's
@@ -151,9 +154,15 @@ just image   # the image, for this machine
 just chart   # lints and renders the chart, and checks what comes out
 ```
 
-`just build` needs Linux, with git, curl, unzip, cmake, make, a C compiler, python3 and
-dpkg-deb. `dist/` is the same for every machine, so one built elsewhere will do. After a
-change in `build/`, `match.cfg` too, build it again.
+`just build` needs Linux, with git, curl, unzip, cmake, make, a C and a C++ compiler,
+pkg-config, python3 and dpkg-deb. Compiling the Banquet takes some headers too, which on
+Debian and Ubuntu are in `libglib2.0-dev`, `libjpeg-dev`, `libminizip-dev`, `libpng-dev`,
+`libwebp-dev` and `libxml2-dev`. `dist/` is the same for every machine, so one built elsewhere
+will do. After a change in `build/`, `match.cfg` too, build it again.
+
+**To change the Banquet**, edit `build/banquet/banquet.py`, whose lengths are the engine's
+units: a player is 56 tall, steps up 18 and jumps about 45, and bots don't jump onto what's
+higher than 32. A hole to the outside stops the build, which then says "leaked".
 
 **To add a map**, one of OpenArena's with an `.aas`, by which the bots know it, and nine
 `info_player_deathmatch` or more:
@@ -178,8 +187,8 @@ CI builds and tests every change. On `main` it publishes the image as `latest`, 
 ## Licences
 
 What was written for this game, in `server/`, `page/`, `test/` and `charts/`, is under the
-[MIT licence](LICENCE), as Innby is, but for the pictures in `page/maps/`, which are of
-OpenArena's maps and go by its licence. The rest isn't:
+[MIT licence](LICENCE), as Innby is, and so is what's in `build/banquet/`. The pictures in
+`page/maps/` show OpenArena's textures, and go by its licence. The rest isn't ours:
 
 | Part | From | Licence |
 |---|---|---|

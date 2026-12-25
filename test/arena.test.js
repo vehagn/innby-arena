@@ -15,6 +15,8 @@ test("the maps there are to choose from are the ones packed, each with its pictu
   assert.deepEqual(packed.sort(), MAPS.map(({ id }) => `${id}.txt`).sort());
   assert.deepEqual(pictures.sort(), MAPS.map(({ id }) => `${id}.jpg`).sort());
   for (const { id } of MAPS) {
+    // Ours isn't in OpenArena's data: build.sh makes it, .aas and all.
+    if (id === "banquet") continue;
     const files = (await read(`build/maps/${id}.txt`)).toLowerCase().split("\n");
     // The .aas is the map as the bots know it: without it, they stand still.
     for (const kind of ["bsp", "aas"]) assert.ok(files.includes(`maps/${id}.${kind}`), `${id}.${kind}`);

@@ -42,6 +42,12 @@ jobs:
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just@${{ env.JUST_VERSION }}
+      - name: Install what compiling a map takes
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libglib2.0-dev libjpeg-dev \
+            libminizip-dev libpng-dev libwebp-dev libxml2-dev
       - run: just build "$RUNNER_TEMP/work"
         if: steps.built.outputs.cache-hit != 'true'
       - run: just test

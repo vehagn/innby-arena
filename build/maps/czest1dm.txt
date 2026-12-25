@@ -1,5 +1,4 @@
 gfx/fx/detail/d_mdrock.tga
-icons/icona_grenade.tga
 levelshots/czest1dm.tga
 maps/czest1dm.aas
 maps/czest1dm.bsp
@@ -23,10 +22,8 @@ textures/gothic_trim/border7.jpg
 textures/gothic_trim/km_arena1tower4.jpg
 textures/gothic_trim/metalsupport4i_bit.jpg
 textures/gothic_trim/pitted_rust3.jpg
-textures/gothic_trim/wood2.jpg
 textures/gothic_wall/oct20c.jpg
 textures/gothic_wall/proto_brik.tga
-textures/gothic_wall/slateroofc.jpg
 textures/organics/dirt2.tga
 textures/skies/nitesky.jpg
 textures/skies/stars.jpg
