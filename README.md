@@ -3,8 +3,8 @@
 [OpenArena](https://openarena.ws/), a free shooter on Quake III Arena's engine, as a
 minigame for [Innby](https://github.com/vehagn/innby): a map of the player's choice, three
 bots, three minutes, and the player's frags on the event's high score table. Or up to eight
-guests of an event play each other. They play in their browsers, on computers with a mouse
-and a keyboard, in a match on this game's server, which counts the frags.
+guests of an event play each other. They play in their browsers, with a mouse and a keyboard
+or on a touch screen, in a match on this game's server, which counts the frags.
 
 Innby knows nothing of it but its name, where it is and its key. It's in a repository of its
 own because it's big, takes a gigabyte to build, and is under the GPL, and Innby is none of
@@ -71,7 +71,7 @@ chart gives it 1 GB, which is for eight.
 | `build/match.cfg` | The round, on the server: its bots and length |
 | `build/default.cfg`, `player.cfg` | The keys, and what else is the guest's own |
 | `server/` | `serve.js` serves it all, `rounds.js` says who may play, `arena.js` and `match.js` run the matches, each in a thread of its own, and `innby.js` is all that asks anything of Innby |
-| `page/` | The page: `page.js` starts the engine in the browser, and joins it to a match. `maps.js` has the maps to choose from, for the server too, and `maps/` a picture of each |
+| `page/` | The page: `page.js` starts the engine in the browser, and joins it to a match. `maps.js` has the maps to choose from, for the server too, and `maps/` a picture of each. `touch.js` is the controls for a touch screen |
 | `charts/innby-arena/` | The Helm chart |
 
 The engine is its own client and server, as in any game of Quake over a network, both in
@@ -89,6 +89,12 @@ player are as old as the game, and one written for this would score.
 **Only guests get a match**, as Innby tells the server whose token a player has, unless the
 server has no key to ask with. The round goes on without the player when they let go of the
 mouse, since it isn't the browser's to pause, and one whose connection is lost has no score.
+
+**On a touch screen**, the left thumb walks and the right one aims, also while it holds one of
+the buttons, to shoot, jump or change weapon. The match takes the whole screen, on its side
+where the browser lets a page turn it, which an iPhone doesn't. Whichever chose to play, a
+finger or a mouse, is what it's played with. It's harder than with a mouse, and the scores are
+in the same table.
 
 **Playing together**, guests share a match with others at their event, and never with those
 at another. The first to choose it starts one, and others can join in its first two minutes,

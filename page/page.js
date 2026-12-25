@@ -1,11 +1,12 @@
 // Arena's page: downloads the engine and its data when asked to, joins a match with it, on
 // the map the player chose or the one that match is on already, and covers the picture
-// whenever it isn't being played: before a match, when the player has let go of the mouse,
-// and after. The match is on the server (server/arena.js), which counts the frags; the
+// whenever it isn't being played: before a match, when the player has let go of the mouse
+// or left the touch screen's controls (touch.js), and after. The match is on the server (server/arena.js), which counts the frags; the
 // engine here draws it, and says what the player does. build/engine.patch gives this page
 // the few calls it needs. See README.md.
 import { connect, guest, scores, showScores, wayBack } from "./client.js";
 import { MAPS } from "./maps.js";
+import { thumbs } from "./touch.js";
 
 const $ = (id) => document.getElementById(id);
 const [stage, canvas, cover, start, together] = ["stage", "canvas", "cover", "start", "together"].map($);
@@ -65,6 +66,19 @@ const freeMouse = document.exitPointerLock?.bind(document);
 canvas.requestPointerLock = () => Promise.resolve();
 document.exitPointerLock = () => {};
 
+// Whether it's played by touch: where there's no mouse, or the browser doesn't lend it to a
+// page, and otherwise if a finger is what chose to play.
+let touch = !lockMouse || !matchMedia("(any-pointer: fine)").matches;
+addEventListener("pointerdown", ({ pointerType }) => {
+  if (lockMouse && ["ready", "away"].includes(state)) touch = pointerType === "touch";
+}, true);
+
+const letGo = thumbs($("pad"), $("stick"), {
+  walk: (forward, right) => engine._Innby_Walk(forward, right),
+  look: (right, down) => engine._Innby_Look(right, down),
+  press: (key, down) => engine._Innby_Press(key, down),
+});
+
 function show(next, message, button) {
   state = next;
   $("status").textContent = message;
@@ -76,6 +90,28 @@ function show(next, message, button) {
   $("progress").hidden = next !== "loading";
   $("maps").disabled = !["idle", "ready"].includes(next);
   cover.hidden = next === "playing";
+  $("full").hidden = touch;
+  $("pad").hidden = $("leave").hidden = !touch || next !== "playing";
+  if (next !== "playing") letGo();
+  // A phone has no room for the page around a match.
+  stage.classList.toggle("whole", touch && ["asking", "joining", "playing"].includes(next));
+  fill();
+}
+
+/**
+ * Takes the whole screen for a match played by touch, on its side, and gives it back after.
+ * Where a page may not, as on an iPhone, it still has all of the browser's window.
+ */
+async function fill() {
+  const whole = stage.classList.contains("whole");
+  if (!touch || whole === Boolean(document.fullscreenElement)) return;
+  try {
+    if (!whole) await document.exitFullscreen();
+    else await stage.requestFullscreen({ navigationUI: "hide" });
+    if (whole) await screen.orientation.lock("landscape");
+  } catch {
+    // It's played as it is.
+  }
 }
 
 /** Downloads a file, telling how far it's come, from 0 to 1. */
@@ -124,7 +160,8 @@ async function startEngine(map) {
   const { ioquake3, wasm, data } = files;
   files = null;
   // As sharp as the screen, but no more than the machine needs to draw at a good pace.
-  const width = Math.min(Math.round(stage.clientWidth * devicePixelRatio), 1920);
+  // A phone's screen is sharper than its size calls for, and it draws more slowly.
+  const width = Math.min(Math.round(stage.clientWidth * devicePixelRatio), touch ? 1280 : 1920);
   const settings = {
     com_basegame: "baseoa",
     net_enabled: 0,
@@ -204,12 +241,12 @@ function join() {
   match = socket;
 }
 
-/** Goes on with a match once the player's in it, if they still have the mouse. */
+/** Goes on with a match once the player's in it, if they're still there to play it. */
 function play() {
   engine._Innby_MouseSpeed(Number($("speed").value));
   engine._Innby_Mute(0);
   show("playing", "");
-  if (document.pointerLockElement !== canvas) leave();
+  if (touch ? document.hidden : document.pointerLockElement !== canvas) leave();
 }
 
 function leave() {
@@ -239,7 +276,7 @@ function end({ score, saved, together: standings, error, ...table }) {
   } else {
     show("ready", count(score), "Play again");
   }
-  freeMouse();
+  freeMouse?.();
   if (!who.token || score === undefined) return;
   if (saved) showScores($("scores"), $("note"), table, who);
   else $("note").textContent = "Your score couldn't be saved.";
@@ -256,18 +293,23 @@ start.addEventListener("click", async () => {
     return;
   }
   if (state === "ready") others = false;
-  await askForMouse();
+  await goOn();
 });
 together.addEventListener("click", () => {
   others = true;
-  askForMouse();
+  goOn();
 });
 
 /**
- * Match and mouse go together: the browser says below when it has the mouse, or here that
- * it won't, as for a moment after Esc.
+ * To a match, or back to it. Unless it's by touch, match and mouse go together: the browser
+ * says below when it has the mouse, or here that it won't, as for a moment after Esc.
  */
-async function askForMouse() {
+async function goOn() {
+  if (touch) {
+    if (state === "away") play();
+    else join();
+    return;
+  }
   try {
     await lockMouse();
   } catch {
@@ -280,6 +322,13 @@ document.addEventListener("pointerlockchange", () => {
   if (locked && state === "ready") join();
   else if (locked && state === "away") play();
   else if (!locked && state === "playing") leave();
+});
+
+// By touch, the player leaves with the button, or as they'd leave any page: for another, or
+// out of the full screen.
+$("leave").addEventListener("click", leave);
+document.addEventListener("visibilitychange", () => {
+  if (touch && document.hidden && state === "playing") leave();
 });
 
 setInterval(() => {
@@ -304,11 +353,12 @@ $("full").addEventListener("click", () => {
 });
 document.addEventListener("fullscreenchange", () => {
   $("full").textContent = document.fullscreenElement ? "Leave full screen" : "Full screen";
+  if (touch && !document.fullscreenElement && state === "playing") leave();
+  // It came once the match was over already.
+  else fill();
 });
 
-if (!matchMedia("(any-pointer: fine)").matches) {
-  show("idle", "This one needs a mouse and a keyboard. Open it on a computer.");
-} else if (!document.createElement("canvas").getContext("webgl2")) {
+if (!document.createElement("canvas").getContext("webgl2")) {
   show("idle", "This browser can't draw it: it needs WebGL 2.");
 }
 scores(who).then((table) => showScores($("scores"), $("note"), table, who));
