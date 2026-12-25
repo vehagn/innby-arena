@@ -1,9 +1,9 @@
 // Arena's page: downloads the engine and its data when asked to, joins a match with it, on
 // the map the player chose or the one that match is on already, and covers the picture
 // whenever it isn't being played: before a match, when the player has let go of the mouse
-// or left the touch screen's controls (touch.js), and after. The match is on the server (server/arena.js), which counts the frags; the
-// engine here draws it, and says what the player does. build/engine.patch gives this page
-// the few calls it needs. See README.md.
+// or left the touch screen's controls (touch.js), and after. The match is on the server
+// (server/arena.js), which counts the frags; the engine here draws it, and says what the
+// player does. build/engine.patch gives this page the few calls it needs. See README.md.
 import { connect, guest, scores, showScores, wayBack } from "./client.js";
 import { MAPS } from "./maps.js";
 import { thumbs } from "./touch.js";
@@ -27,13 +27,21 @@ let others = false;
 const maps = new Map();
 // What came from the server for the engine, which takes it a frame at a time.
 const received = [];
+// How far the engine has come into the match (Innby_Step in build/engine.patch), and what it
+// said went wrong, if anything did.
+let step = 0;
+let trouble = "";
 
 // Why there's no match, or no score from one, as the server puts it.
 const REASONS = {
   "guests only": "Open this game from your invitation's page to play.",
   full: "Every match is taken. Try again in a few minutes.",
   lost: "The connection to the match was lost.",
+  late: "The game took too long to start. Try again.",
 };
+
+// What it's doing while the player waits for the match, by the engine's step into it.
+const STEPS = ["Starting the game", "Asking to join", "Loading the map", "Drawing the first picture"];
 
 // What a guest is to know before they play together. Innby's privacy notice leaves it to
 // this page, so it's in each of the languages that one's in.
@@ -86,6 +94,8 @@ function show(next, message, button) {
   start.textContent = button || "";
   together.hidden = names.hidden = next !== "ready";
   $("standings").replaceChildren();
+  $("step").textContent = "";
+  $("busy").hidden = !["asking", "joining"].includes(next);
   $("settings").hidden = !["ready", "away"].includes(next);
   $("progress").hidden = next !== "loading";
   $("maps").disabled = !["idle", "ready"].includes(next);
@@ -150,6 +160,12 @@ async function load() {
   show("ready", "Ready?", "Play alone");
 }
 
+/** Says what it's doing, once the browser has shown it: the engine leaves it no time to later. */
+function doing(what) {
+  $("step").textContent = `${what}…`;
+  return new Promise((shown) => requestAnimationFrame(() => setTimeout(shown)));
+}
+
 /** Puts a map among the engine's files, which it looks through again for every match. */
 function give(FS, id) {
   FS.writeFile(`/baseoa/${id}.pk3`, maps.get(id), { canOwn: true });
@@ -175,7 +191,8 @@ async function startEngine(map) {
     r_customheight: Math.round((width * 9) / 16),
     sensitivity: $("speed").value,
   };
-  engine = await ioquake3({
+  let gone = false;
+  const started = await ioquake3({
     canvas,
     arguments: [
       ...Object.entries(settings).flatMap(([name, value]) => ["+set", name, String(value)]),
@@ -185,7 +202,15 @@ async function startEngine(map) {
     send: (_, packet) => { if (match?.readyState === WebSocket.OPEN) match.send(packet); },
     wasmBinary: wasm,
     print: () => {},
-    printErr: (line) => console.debug(line),
+    printErr: (line) => {
+      console.debug(line);
+      // The first is why, and any others come of it.
+      if (line.startsWith("ERROR: ")) trouble ||= line.slice(7);
+    },
+    onExit: () => {
+      gone = true;
+      stopped();
+    },
     // Its files live in memory, so it leaves nothing behind on the guest's device.
     preRun: [({ FS }) => {
       FS.mkdirTree("/baseoa");
@@ -193,6 +218,8 @@ async function startEngine(map) {
       give(FS, map);
     }],
   });
+  if (gone) return;
+  engine = started;
   // It wasn't there to hear that the mouse was locked.
   document.dispatchEvent(new Event("pointerlockchange"));
 }
@@ -201,6 +228,7 @@ async function startEngine(map) {
 function join() {
   show("asking", "Joining the match…");
   received.length = 0;
+  trouble = "";
   const socket = connect(who, async (said) => {
     if (match !== socket) return;
     if (!said.ready) {
@@ -212,11 +240,16 @@ function join() {
     try {
       // The one who started a match together chose its map, which needn't be this player's.
       if (!maps.has(said.map)) {
+        $("busy").hidden = true;
         $("progress").hidden = false;
         await fetchMap(said.map, progress);
         if (match !== socket) return;
         $("progress").hidden = true;
+        $("busy").hidden = false;
       }
+      step = 0;
+      await doing(STEPS[engine ? 1 : 0]);
+      if (match !== socket) return;
       if (engine) {
         give(engine.FS, said.map);
         engine._Innby_Rest(0);
@@ -241,6 +274,34 @@ function join() {
   match = socket;
 }
 
+/** Follows the engine into the match, and says how far it's come, or that it went wrong. */
+function follow() {
+  const now = engine._Innby_Step();
+  if (now === step) return;
+  // It's out again before it was in.
+  if (now === 0) {
+    const socket = match;
+    end({ error: "failed" });
+    socket.close();
+    return;
+  }
+  step = now;
+  if (step < STEPS.length) doing(STEPS[step]);
+  else play();
+}
+
+/** The engine's gone, as when the browser hasn't what it needs: the next is a new one. */
+function stopped() {
+  if (!engine && !match) return;
+  const socket = match;
+  match = engine = null;
+  socket?.close();
+  freeMouse?.();
+  show("idle", "The game stopped.", "Try again");
+  $("step").textContent = trouble;
+}
+addEventListener("error", ({ error }) => { if (error instanceof WebAssembly.RuntimeError) stopped(); });
+
 /** Goes on with a match once the player's in it, if they're still there to play it. */
 function play() {
   engine._Innby_MouseSpeed(Number($("speed").value));
@@ -259,10 +320,12 @@ const count = (frags) => `${frags} ${frags === 1 ? "frag" : "frags"}`;
 /** What the server had to say last: the player's frags, everyone's, or why there are none. */
 function end({ score, saved, together: standings, error, ...table }) {
   match = null;
+  // The server let go of the player's place, since they never came.
+  if (error === "no score" && ["asking", "joining"].includes(state)) error = "late";
   if (engine) {
     // The last of the match stays in the picture, quietly.
     engine._Innby_Mute(1);
-    setTimeout(() => { if (!match) engine._Innby_Rest(1); }, 500);
+    setTimeout(() => { if (!match) engine?._Innby_Rest(1); }, 500);
   }
   if (standings) {
     show("ready", "That was the match", "Play alone");
@@ -273,6 +336,7 @@ function end({ score, saved, together: standings, error, ...table }) {
     }));
   } else if (score === undefined) {
     show("ready", REASONS[error] ?? "The match couldn't be played.", "Play alone");
+    $("step").textContent = trouble;
   } else {
     show("ready", count(score), "Play again");
   }
@@ -332,8 +396,8 @@ document.addEventListener("visibilitychange", () => {
 });
 
 setInterval(() => {
-  if (state === "joining" && engine?._Innby_Playing()) play();
-}, 100);
+  if (state === "joining" && engine) follow();
+}, 50);
 
 // The engine listens to every key on the page and keeps it from doing anything else, so
 // it hears them only in a match, but for letting go of those it saw pressed. Never Esc,
