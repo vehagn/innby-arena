@@ -88,6 +88,7 @@ gfx/misc/hastesmoke.tga
 gfx/misc/smokepuff3.tga
 gfx/misc/smokepuffragepro.tga
 gfx/misc/tracer2.jpg
+icons/icona_grenade.tga
 icons/icona_lightning.tga
 icons/icona_machinegun.tga
 icons/icona_plasma.tga
@@ -693,6 +694,8 @@ textures/flares/newflare.tga
 textures/flares/twilightflare.tga
 textures/flares/wide.tga
 textures/gothic_floor/largerblock3b3dim.tga
+textures/gothic_trim/wood2.jpg
+textures/gothic_wall/slateroofc.jpg
 textures/oa/fiar.jpg
 textures/oa/fiar2.jpg
 textures/oa/grenfiar.jpg

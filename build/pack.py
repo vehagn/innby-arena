@@ -1,17 +1,17 @@
 """Packs what the maps need out of OpenArena's data: the files named in files.txt, which every
-match opens, those in maps/, which one map alone does, the game's code and this folder's
-settings. Each .pk3, which is a zip, has what one side of a match opens: the browser's, to
-draw it, and the server's, to play it. Each map is in one of its own, so a guest downloads
-only those they play on.
+match opens, those in maps/, which one map alone does, the game's code, this folder's settings
+and all that was made for the Banquet, a map of our own. Each .pk3, which is a zip, has what
+one side of a match opens: the browser's, to draw it, and the server's, to play it. Each map
+is in one of its own, so a guest downloads only those they play on.
 
-    python3 pack.py {folder of .pk3 files} {folder of .qvm files} {dist}
+    python3 pack.py {folder of .pk3 files} {folder of .qvm files} {the Banquet's folder} {dist}
 """
 import sys
 import zipfile
 from pathlib import Path
 
 here = Path(__file__).parent
-data, code, dist = map(Path, sys.argv[1:])
+data, code, banquet, dist = map(Path, sys.argv[1:])
 
 
 def listed(path):
@@ -43,6 +43,9 @@ for module in ("cgame", "qagame", "ui"):
     common[f"vm/{module}.qvm"] = (code / f"{module}.qvm").read_bytes()
 for settings in ("default.cfg", "player.cfg", "match.cfg"):
     common[settings] = (here / settings).read_bytes()
+for path in sorted(banquet.rglob("*")):
+    if path.suffix in (".bsp", ".aas", ".shader", ".png"):
+        packs["banquet"][path.relative_to(banquet).as_posix()] = path.read_bytes()
 
 # The bots and what they know of a map, the rules, and the match are the server's alone.
 SERVER = ("botfiles/", "vm/qagame.qvm", "match.cfg", "sprees.dat")

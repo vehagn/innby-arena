@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Builds the game into dist/, which isn't committed: the engine (ioquake3, to WebAssembly)
 # as the browser runs it and as the server does, the game's code (OpenArena's) and what
-# a few of its maps need of OpenArena's data, each from a pinned source. `just build` runs it;
-# README.md says what's what, and under which licence.
+# a few of its maps need of OpenArena's data, each from a pinned source, and a map of its own.
+# `just build` runs it; README.md says what's what, and under which licence.
 #
-# It needs git, curl, unzip, cmake, make, a C compiler, python3 and dpkg-deb, and about 3 GB in
-# the folder given, or else work/, for what it downloads and builds, which later runs reuse.
+# It needs git, curl, unzip, cmake, make, a C and a C++ compiler, pkg-config, python3 and
+# dpkg-deb, the headers README.md names, which are for the map, and about 3 GB in the folder
+# given, or else work/, for what it downloads and builds, which later runs reuse.
 set -euo pipefail
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -20,6 +21,10 @@ EMSDK_COMMIT=5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
 ENGINE_COMMIT=2d3151f65e23f5959020ba030d68db546b6729f5
 # OpenArena's game code, oaxB53.2.
 CODE_COMMIT=10d333820b44dda9c2201641603e52ea936b7e20
+# What compiles a map: q3map2, which comes with NetRadiant, an editor for them, and bspc,
+# which works out for the bots where they can go.
+RADIANT_COMMIT=c00084bc741a16438e9257dc5a64da989085532f
+BSPC_COMMIT=6c11357e6d79a89e88cda2fe0e67c99a8923e116
 
 # OpenArena's data, as Ubuntu 24.04 packages it: Debian went through it for what isn't
 # free, and the archive keeps it with checksums.
@@ -81,9 +86,39 @@ for line in "${DATA[@]}"; do
 done
 data=$work/data/usr/share/games/openarena/baseoa
 
+echo "The Banquet"
+banquet=$work/banquet/baseoa
+sum=$(cat "$here/build.sh" "$here"/banquet/* | sha256sum)
+if [[ "$(cat "$work/banquet/built" 2>/dev/null)" != "$sum" ]]; then
+  checkout "$work/radiant" https://github.com/xonotic/netradiant "$RADIANT_COMMIT"
+  checkout "$work/bspc" https://github.com/bnoordhuis/bspc "$BSPC_COMMIT"
+  rm -rf "$work/banquet"
+  mkdir -p "$banquet"
+  {
+    # Of all there is, only q3map2, which draws nothing: the rest would ask for OpenGL.
+    cmake -S "$work/radiant" -B "$work/radiant-build" -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_RADIANT=OFF -DDOWNLOAD_GAMEPACKS=OFF -DOPENGL_INCLUDE_DIR=/usr/include \
+      -DOPENGL_gl_LIBRARY=none -DOPENGL_opengl_LIBRARY=none -DOPENGL_glx_LIBRARY=none
+    cmake --build "$work/radiant-build" --target q3map2 --parallel "$(nproc)"
+    # bspc is from when a variable could be in more than one file, and a long was four bytes:
+    # with eight, its sum of the map isn't the engine's, which then has no use for the .aas.
+    sed -i 's/^typedef unsigned long int UINT4;/typedef unsigned int UINT4;/' "$work/bspc/deps/qcommon/md4.c"
+    make -C "$work/bspc" -j"$(nproc)" CC="gcc -fcommon"
+
+    python3 -B "$here/banquet/banquet.py" "$banquet"
+    q3map2=("$work/radiant-build/q3map2" -game oa -fs_nohomepath -fs_nomagicpath -fs_game baseoa
+      -fs_basepath "$work/banquet" -fs_basepath "$(dirname "$data")")
+    "${q3map2[@]}" -leaktest -meta "$banquet/maps/banquet.map"
+    "${q3map2[@]}" -vis "$banquet/maps/banquet.bsp"
+    "${q3map2[@]}" -light -fast -samples 2 -bounce 2 -patchshadows "$banquet/maps/banquet.bsp"
+    (cd "$banquet/maps" && "$work/bspc/bspc" -optimize -forcesidesvisible -bsp2aas banquet.bsp)
+  } > "$work/banquet.log" 2>&1 || { tail -n 40 "$work/banquet.log" >&2; exit 1; }
+  echo "$sum" > "$work/banquet/built"
+fi
+
 rm -rf "$dist"
 mkdir -p "$dist/server"
-python3 -I "$here/pack.py" "$data" "$code" "$dist"
+python3 -I "$here/pack.py" "$data" "$code" "$banquet" "$dist"
 cp "$work/engine-build/Release/ioquake3.js" "$work/engine-build/Release/ioquake3.wasm" "$dist/"
 cp "$work/engine-build/Release/ioq3ded.js" "$work/engine-build/Release/ioq3ded.wasm" "$dist/server/"
 # What the GPL asks of whoever passes the game on: its text, who made it, and the source of

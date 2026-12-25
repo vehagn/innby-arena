@@ -7,4 +7,5 @@ export const MAPS = [
   { id: "slimefac", name: "Slime Facility", size: "Medium" },
   { id: "oa_shouse", name: "Strange House", size: "Large" },
   { id: "czest1dm", name: "Monastery at Night", size: "Large" },
+  { id: "banquet", name: "The Banquet", size: "Large" },
 ];
