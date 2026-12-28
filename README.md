@@ -103,7 +103,7 @@ server has no key to ask with. The round goes on without the player when they le
 mouse, since it isn't the browser's to pause, and one whose connection is lost has no score.
 
 **On a touch screen**, the left thumb walks and the right one aims, also while it holds one of
-the buttons, to shoot, jump or change weapon. The match takes the whole screen, on its side
+the buttons, to shoot, jump or change weapon. A tap by the right one shoots too, once. The match takes the whole screen, on its side
 where the browser lets a page turn it, which an iPhone doesn't. Whichever chose to play, a
 finger or a mouse, is what it's played with. It's harder than with a mouse, and the scores are
 in the same table.
