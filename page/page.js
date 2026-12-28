@@ -40,6 +40,10 @@ const REASONS = {
   late: "The game took too long to start. Try again.",
 };
 
+// When the browser has taken WebGL back, and how long it has to give it again.
+const TAKEN = "The browser took back what it draws with. If it does so again, reload the page.";
+const RESTORE_MS = 5_000;
+
 // What it's doing while the player waits for the match, by the engine's step into it.
 const STEPS = ["Starting the game", "Asking to join", "Loading the map", "Drawing the first picture"];
 
@@ -73,6 +77,36 @@ const lockMouse = canvas.requestPointerLock?.bind(canvas);
 const freeMouse = document.exitPointerLock?.bind(document);
 canvas.requestPointerLock = () => Promise.resolve();
 document.exitPointerLock = () => {};
+
+// The page asks for WebGL once, as it opens and as the engine would, and the engine is handed
+// what came. Safari on an iPhone gave it to the page as it opened, but refused it to the engine
+// once a match began.
+let refused = "";
+canvas.addEventListener("webglcontextcreationerror", ({ statusMessage }) => { refused ||= statusMessage; });
+const gl = canvas.getContext("webgl2", { alpha: false, depth: true, stencil: true, antialias: false });
+canvas.getContext = () => gl;
+// The browser may take it back, as when the phone is put away for a while, and with it all that
+// the engine had drawn with, so the next match takes a new engine. It gives it again only to
+// a page that asks it to.
+canvas.addEventListener("webglcontextlost", (event) => {
+  event.preventDefault();
+  if (!engine) return;
+  trouble = TAKEN;
+  engine._Innby_Mute(1);
+  engine._Innby_Rest(1);
+  stopped();
+});
+
+/** Waits until there's WebGL to draw with, if the browser has taken it back. */
+async function drawable() {
+  for (let waited = 0; gl.isContextLost(); waited += 100) {
+    if (waited >= RESTORE_MS) {
+      trouble = TAKEN;
+      throw new Error(TAKEN);
+    }
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
 
 // Whether it's played by touch: where there's no mouse, or the browser doesn't lend it to a
 // page, and otherwise if a finger is what chose to play.
@@ -173,6 +207,7 @@ function give(FS, id) {
 
 /** Starts the engine, which joins the match as soon as it's up. */
 async function startEngine(map) {
+  await drawable();
   const { ioquake3, wasm, data } = files;
   files = null;
   // As sharp as the screen, but no more than the machine needs to draw at a good pace.
@@ -422,7 +457,8 @@ document.addEventListener("fullscreenchange", () => {
   else fill();
 });
 
-if (!document.createElement("canvas").getContext("webgl2")) {
+if (!gl) {
   show("idle", "This browser can't draw it: it needs WebGL 2.");
+  $("step").textContent = refused;
 }
 scores(who).then((table) => showScores($("scores"), $("note"), table, who));
